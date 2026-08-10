@@ -23,6 +23,7 @@ Zabbixは本リポジトリのGNS3環境に**未導入**の前提で書いてい
 10. [ホストPCからWeb UIに直接アクセスする(任意)](#10-ホストpcからweb-uiに直接アクセスする任意)
 11. [トポロジーマップの登録(任意)](#11-トポロジーマップの登録任意)
 12. [公式テンプレートの紐付け(ICMP ping・障害トリガー等)](#12-公式テンプレートの紐付けicmp-ping障害トリガー等)
+13. [グローバルスクリプト(Ping/Traceroute/Detect OS)](#13-グローバルスクリプトpingtraceroutedetect-os)
 
 ## 1. 概要
 
@@ -432,3 +433,75 @@ Zabbix Agentのインストール有無に関係なくZabbix server自身がICMP
   現れ、`no shutdown`で復旧後は次のポーリングで自動的にクローズされた
   （`problem.get`の結果が空に戻ることを確認）。監視・アラートのパイプラインが
   実機で正しく動作していることを実証済み。
+
+## 13. グローバルスクリプト(Ping/Traceroute/Detect OS)
+
+ホスト名のコンテキストメニュー（Web UIでホスト名をクリック）から実行できる、Zabbix標準の
+「グローバルスクリプト」機能（`Alerts > Scripts`。Zabbixサーバー自身がOSコマンドを実行し、
+結果をポップアップで返す）。[12章](#12-公式テンプレートの紐付けicmp-ping障害トリガー等)の
+アイテムレベルの「Execute now」（アイテムの再ポーリング）とは別の機能で、初期状態では
+無効化されている。
+
+### 13.1 有効化(EnableGlobalScripts)
+
+Zabbix Appliance 7.4.13は`/etc/zabbix/zabbix_server.conf`で明示的に
+
+```
+EnableGlobalScripts=0
+```
+
+と無効化している（コメントアウトされたデフォルト値は`1`）。有効にするには値を`1`に変更し、
+`zabbix-server`を再起動する。
+
+```
+sed -i 's/^EnableGlobalScripts=0/EnableGlobalScripts=1/' /etc/zabbix/zabbix_server.conf
+systemctl restart zabbix-server
+```
+
+**セキュリティ上の注意**: この機能はZabbixサーバー上でOSコマンドを実行する経路のため、
+有効にするとWeb UI経由でZabbixサーバー自体にコマンドを実行できるユーザーが増えることになる。
+実運用環境ではリスクとして意図的に無効化されている設定であり、有効化するかどうかは
+環境のセキュリティ要件に応じて判断すること（本ラボのような隔離環境では実用上のリスクは低い）。
+
+### 13.2 標準搭載スクリプトの動作確認と修正
+
+`script.get`で確認できる既定のスクリプトは3つ。`script.execute`（`{"scriptid":..., "hostid":...}`）
+でAPI経由でも実行・動作確認できる。
+
+| scriptid | 名前 | コマンド | 本環境での結果 |
+|---|---|---|---|
+| 1 | Ping | `ping -c 3 {HOST.CONN}; ...` | そのまま動作（`fping`は関係なく、OSの`ping`コマンドを直接叩く） |
+| 2 | Traceroute | `/bin/traceroute {HOST.CONN}` | **`traceroute`コマンドが未インストールのため失敗**していた |
+| 3 | Detect operating system | `sudo /usr/bin/nmap -O {HOST.CONN}` | **`nmap`が未インストールのため失敗**（sudoのパスワード要求が先に出るが、直しても根本的にnmap本体が無い） |
+
+**Traceroute**: `traceroute`は無いが`tracepath`（root権限不要、追加インストール不要）が
+最初から入っているため、スクリプトのコマンドを書き換えて解決した。
+
+```json
+{
+  "jsonrpc": "2.0",
+  "method": "script.update",
+  "params": {"scriptid": "2", "command": "tracepath {HOST.CONN}"},
+  "id": 1
+}
+```
+
+実行結果例（TYO-RTR宛）:
+```
+ 1?: [LOCALHOST]                      pmtu 1500
+ 1:  _gateway                                              5.226ms reached
+ 1:  _gateway                                              5.928ms reached
+     Resume: pmtu 1500 hops 1 back 1
+```
+
+**Detect operating system（nmap）**: 有効化できなかった。理由は次の2つ:
+- `nmap`コマンド自体が未インストール
+- 本ラボ環境はインターネットに出られない（`MON-TYO`のeth0側`10.1.1.0/24`はラボ内専用、
+  eth1側`192.168.80.0/24`もVMware host-onlyネットワークで外部ルートが無い。
+  [10章](#10-ホストpcからweb-uiに直接アクセスする任意)参照）ため、`yum install nmap`のような
+  オンライン導入もできない
+
+`sudo`権限（zabbixユーザーがパスワード無しで`nmap`を実行できるようにするsudoers設定）は
+根本原因ではないため対処していない。この機能を使いたい場合は、`nmap`パッケージを含んだ
+アプライアンスイメージを別途用意するか、インターネットに出られるネットワーク構成に
+変更した上で導入する必要がある。
