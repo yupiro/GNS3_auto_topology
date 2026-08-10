@@ -2,6 +2,8 @@
 
 このGNS3環境（`vm` compute）に導入済みの無料ルータ/スイッチOSについて、それぞれの特徴・用途・ログイン情報・基本操作をまとめる。いずれも `gns3lab_templates.yml` に役割名で登録済みで、`topology.yml` の `template:` にその役割名を書くだけで配置できる。
 
+監視サーバー（Zabbix Appliance）をトポロジーに組み込みたい場合は、本ガイドの対象外（未導入前提）のため [zabbix-monitoring-guide.md](./zabbix-monitoring-guide.md) を参照。
+
 ## 目次
 
 1. [一覧](#1-一覧)

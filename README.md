@@ -75,6 +75,7 @@ templates:
   ios-router: c3725                          # 環境によっては c7200 等に読み替え
   iosv-router: "Cisco IOSv 15.9(3)M12"
   asav-firewall: "Cisco ASAv 9.24.1 CML"
+  iosvl2-switch: "Cisco IOSvL2 15.2(20200924:215240)"  # STP/VLAN検証用のL2スイッチ
 ```
 
 - トポロジーYAML側の `template:` は常にこの対応表のキー（役割名）を書きます。
@@ -172,6 +173,15 @@ templates:
   (Cumulus VX, VTEP) によるVXLAN/EVPNファブリック。L2VNI 10010でPC1/PC2のセグメントを
   ストレッチする
   - 設計書: [基本設計書](docs/vxlan-evpn-basic-design.md) / [詳細設計書](docs/vxlan-evpn-detailed-design.md)
+- `examples/three_site_dc_interconnect_topology.yml`: 東京DC/大阪DC/名古屋DCの3拠点をCisco機器
+  で接続する中規模データセンター間トポロジー。拠点間はIPsec保護GREトンネルのフルメッシュ +
+  eBGP、拠点内はOSPF(東京・名古屋、それぞれ別プロセス)/EIGRP(大阪)とし境界ルーターで
+  IGP<->BGPを相互再配布(route-mapのtagでループ防止)。名古屋のレガシーセグメントはstatic route
+  + redistribute staticでOSPFへ、各拠点アクセス層はIOSvL2スイッチ2台の冗長ループをSTP
+  (Rapid PVST+)で保護する。監視サーバー`MON-TYO`(Zabbix Appliance)が東京DC LANに常駐し、
+  全拠点のRTR/L2スイッチをSNMP v2cでポーリングする(監視サーバーの組み込み例)
+  - 設計書: [基本設計書](docs/three-site-dc-interconnect-design.md)
+  - 監視サーバー導入手順: [zabbix-monitoring-guide.md](docs/zabbix-monitoring-guide.md)
 
 ### 2b. ノードに初期設定を持たせる（config自動投入）
 

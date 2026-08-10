@@ -19,3 +19,8 @@ templates:
   iosv-router: "Cisco IOSv 15.9(3)M12"
   # QEMU系ファイアウォール (config自動投入は非対応・GNS3コンソールから手動投入)
   asav-firewall: "Cisco ASAv 9.24.1 CML"
+  # QEMU系L2スイッチ (STP/VLAN検証用。GigabitEthernet、config自動投入は非対応)
+  iosvl2-switch: "Cisco IOSvL2 15.2(20200924:215240)"
+  # 監視サーバー (Zabbix Appliance、QEMU。config自動投入は非対応。
+  # 導入手順は docs/zabbix-monitoring-guide.md 参照。実テンプレート名は導入時に付けた名前に合わせる)
+  zabbix-server: "Zabbix Appliance 7.4.13"

@@ -1,0 +1,207 @@
+# Zabbix Appliance 監視サーバー 導入ガイド
+
+GNS3ラボに監視サーバーを組み込む際の標準構成として、[Zabbix公式配布のAppliance（OVA）](https://www.zabbix.com/download_appliance)
+をQEMUノードとしてGNS3に取り込む手順をまとめる。[three_site_dc_interconnect_topology.yml](../examples/three_site_dc_interconnect_topology.yml)
+の`MON-TYO`ノードはこの手順で用意したアプライアンスを前提としている（設計の詳細は
+[three-site-dc-interconnect-design.md 11章](./three-site-dc-interconnect-design.md#11-監視snmpzabbix設計)を参照）。
+
+無料の常設アプライアンスをまとめた[free-appliances-guide.md](./free-appliances-guide.md)とは異なり、
+Zabbixは本リポジトリのGNS3環境に**未導入**の前提で書いている。他のトポロジーに監視サーバーを
+組み込みたい場合も、このガイドの1〜3は共通して使い回せる。
+
+## 目次
+
+1. [概要](#1-概要)
+2. [入手・GNS3への登録](#2-入手gns3への登録)
+3. [初回起動・ネットワーク設定](#3-初回起動ネットワーク設定)
+4. [Web UIへのログインと初期設定](#4-web-uiへのログインと初期設定)
+5. [SNMPホストの登録（監視対象の追加）](#5-snmpホストの登録監視対象の追加)
+6. [監視対象ルーター/スイッチ側の前提設定](#6-監視対象ルータースイッチ側の前提設定)
+7. [config: 自動投入の対応状況](#7-config-自動投入の対応状況)
+8. [注意点・トラブルシューティング](#8-注意点トラブルシューティング)
+9. [実機検証結果(2026-08)](#9-実機検証結果2026-08)
+
+## 1. 概要
+
+| 項目 | 内容 |
+|---|---|
+| 実体 | Zabbix Appliance（Zabbix公式のOVA、内部はAlma Linuxベース + Zabbix server/frontend/agent一式） |
+| 役割名の例（本リポジトリ） | `zabbix-server`（[gns3lab_templates.yml.example](../gns3lab_templates.yml.example)参照） |
+| ライセンス | Zabbix本体はGPLv2の無料OSS。Applianceイメージ自体も無料配布 |
+| 監視方式 | SNMP（v1/v2c/v3）、Zabbix Agent、IPMI、Webシナリオなど。ネットワーク機器の監視は基本SNMP |
+| 推奨リソース | 2GB RAM以上 / vCPU 2（ラボ規模の監視台数なら1GBでも動作するが起動が遅くなる） |
+
+## 2. 入手・GNS3への登録
+
+1. [Zabbix公式サイトのAppliance配布ページ](https://www.zabbix.com/download_appliance)から、
+   最新の安定版（LTS推奨）の **QCOW2** または **OVA** 形式イメージをダウンロードする。
+   GNS3はQEMUベースなのでQCOW2が最も手間が少ない（OVAの場合は展開してvmdk/qcow2を取り出す）。
+2. GNS3 GUIの `Edit > Preferences > QEMU > QEMU VMs` から `New` でVMテンプレートを新規作成し、
+   ダウンロードしたディスクイメージを指定する（他の無料アプライアンス群と同じ手順。詳細は
+   [free-appliances-guide.md](./free-appliances-guide.md)のいずれかの機種の登録例を参考にする）。
+   - RAM: 2048MB以上、CPU: 2、ネットワークアダプタ: `e1000`または`virtio-net-pci`を1つ（`eth0`のみで足りる）
+   - コンソールタイプ: `telnet`（他の無料アプライアンスと統一）
+3. テンプレート名を控え、`gns3lab_templates.yml`に役割名（例: `zabbix-server`）で登録する。
+
+```yaml
+# gns3lab_templates.yml
+templates:
+  zabbix-server: "Zabbix Appliance 7.4.13"   # 実テンプレート名は登録時に付けた名前に合わせる
+```
+
+本リポジトリの環境では上記の手順で実際に `Zabbix Appliance 7.4.13`（`vm` compute、QEMU、
+`adapters: 1` / `ram: 2048MB` / `cpus: 2`）を取り込み済み。`gns3lab templates` で確認できる。
+
+## 3. 初回起動・ネットワーク設定
+
+Zabbix Applianceはデフォルトで`eth0`がDHCPクライアントとして起動する。GNS3ラボ内には通常
+DHCPサーバーが無いため、初回起動後にコンソール（telnet）から手動で固定IPを設定する。
+起動完了まではDHCP要求がタイムアウトするのを待つ関係で**5分前後かかる**（`A start job is
+running for LSB: Bring up/down networking` が延々と表示されるが正常）。ログインプロンプトは
+`appliance login:`（バージョン7.4.13時点、Rocky Linux 8.10ベース）。
+
+Zabbix Appliance 7.4.13の実機では **NetworkManagerが無効・`nmcli`コマンド自体が未インストール**
+だった。ネットワーク設定はRHEL系の伝統的な`ifcfg`ファイル（`network`サービス）で行う。
+
+```
+# ログイン (初期: root / zabbix)
+appliance login: root
+Password: zabbix
+
+# /etc/sysconfig/network-scripts/ifcfg-eth0 を書き換え
+[root@appliance ~]# cat > /etc/sysconfig/network-scripts/ifcfg-eth0 << 'EOF'
+DEVICE=eth0
+BOOTPROTO=none
+ONBOOT=yes
+TYPE=Ethernet
+NM_CONTROLLED=no
+IPADDR=10.1.1.20
+NETMASK=255.255.255.0
+GATEWAY=10.1.1.1
+DEFROUTE=yes
+EOF
+[root@appliance ~]# systemctl restart network
+[root@appliance ~]# ip -br addr show eth0
+```
+
+`three_site_dc_interconnect_topology.yml`の`MON-TYO`であれば `10.1.1.20/24`, GW `10.1.1.1` を設定する。
+（`nmtui`/`nmcli`が使える版のApplianceであればそちらでも同様に設定できる。バージョンにより
+ネットワーク管理方式が異なりうるため、まず`which nmcli`で確認するとよい。）
+
+## 4. Web UIへのログインと初期設定
+
+1. ブラウザで `http://<MON-TYOのIP>/` （バージョンによっては初回のみセットアップウィザードが
+   表示される）にアクセスする。
+2. 初期ログイン: `Admin` / `zabbix`（**初回ログイン後に必ずパスワードを変更する**）。
+3. ログイン後、`Data collection > Host groups` に監視対象のグループ（例: `TYO-DC` / `OSA-DC` / `NGY-DC`）
+   を作成しておくと、後続のホスト登録が整理しやすい。
+
+## 5. SNMPホストの登録（監視対象の追加）
+
+`Data collection > Hosts > Create host` から、監視対象ノードごとにホストを1つずつ登録する。
+
+| 項目 | 設定例（`TYO-RTR`の場合） |
+|---|---|
+| Host name | `TYO-RTR` |
+| Host groups | `TYO-DC` |
+| Interfaces | SNMP、IP: `1.1.1.1`（Loopback0）、Port: `161` |
+| Templates | `Cisco IOS by SNMP`（Zabbix公式テンプレート。IOSvL2スイッチには`Generic SNMP`系や`Cisco Catalyst`系テンプレートを利用） |
+
+SNMP interfaceの詳細設定（歯車アイコン）で以下を指定する。
+
+| 項目 | 値 |
+|---|---|
+| SNMP version | SNMPv2 |
+| SNMP community | `SnmpRoZbx2026`（`three_site_dc_interconnect_topology.yml`の設定例に合わせる） |
+
+登録後、ホスト一覧の `ZBX`/`SNMP` アイコンが緑になれば疎通・認証ともに成功している。
+灰色/赤の場合は[8章](#8-注意点トラブルシューティング)を参照。
+
+`three_site_dc_interconnect_topology.yml`を使う場合の登録対象一覧:
+
+| ホスト名 | SNMPポーリング先IP |
+|---|---|
+| TYO-RTR | 1.1.1.1 |
+| OSA-RTR | 2.2.2.2 |
+| NGY-RTR | 3.3.3.3 |
+| ACCESS-RT-NGY | 10.3.10.1（レガシーセグメント側。`10.3.9.2`は他拠点から未到達のため使わない） |
+| SW-TYO-A / SW-TYO-B | 10.1.1.91 / 10.1.1.92 |
+| SW-OSA-A / SW-OSA-B | 10.2.1.91 / 10.2.1.92 |
+| SW-NGY-A / SW-NGY-B | 10.3.1.91 / 10.3.1.92 |
+
+## 6. 監視対象ルーター/スイッチ側の前提設定
+
+Zabbixからポーリングできるようにするには、監視対象側にもSNMPの受け口が必要。IOSv/IOSvL2の
+最小設定例（`three_site_dc_interconnect_topology.yml`の実装済み設定と同じ）:
+
+```
+access-list 90 permit host 10.1.1.20
+snmp-server community SnmpRoZbx2026 RO 90
+```
+
+L2スイッチ（IOSvL2）はデフォルトでIPアドレスを持たないため、mgmt用のSVIを追加する必要がある
+（[three-site-dc-interconnect-design.md 11.2章](./three-site-dc-interconnect-design.md#112-スイッチ側のmgmt-svi追加)参照）。
+
+```
+interface Vlan1
+ ip address 10.1.1.91 255.255.255.0
+ no shutdown
+ip route 0.0.0.0 0.0.0.0 10.1.1.1
+```
+
+`ip default-gateway`ではなく静的デフォルトルート(`ip route 0.0.0.0 0.0.0.0 <RTR>`)を使うこと。
+理由は[8章](#8-注意点トラブルシューティング)参照。
+
+## 7. config: 自動投入の対応状況
+
+Zabbix Applianceは汎用Linux VMであり、`gns3lab deploy`/`configure`の`config:`によるCLI自動投入
+（[README参照](../README.md#2b-ノードに初期設定を持たせるconfig自動投入)）は**非対応**。
+[3章](#3-初回起動ネットワーク設定)のネットワーク設定はGNS3コンソールから、
+[5章](#5-snmpホストの登録監視対象の追加)のホスト登録はWeb UIから、それぞれ手動で行う。
+
+## 8. 注意点・トラブルシューティング
+
+- 初回起動はディスクの初期化・サービス起動（Zabbix server/frontend/DB）に加えてDHCP要求の
+  タイムアウト待ちが入るため、ログインプロンプトが出るまで**5分前後**かかる（[3章](#3-初回起動ネットワーク設定)参照）。
+- Zabbix Appliance 7.4.13の実機には`snmpwalk`/`snmpget`（net-snmp-utils）は入っておらず、
+  `net-snmp-libs`（Zabbix serverが内部で使う共有ライブラリ）のみ導入済み。ラボ環境は
+  インターネットに出られない構成が多く`yum install`もできないため、SNMP疎通の確認は
+  スタンドアロンコマンドではなく**Zabbix自身のAPI**（`curl`で`127.0.0.1/api_jsonrpc.php`を叩く。
+  `curl`は標準搭載）でホスト登録→ポーリング結果を見るのが最も確実（[9章](#9-実機検証結果2026-08)参照）。
+- `iosvl2-switch`は`ip default-gateway`が機能しない（[6章](#6-監視対象ルータースイッチ側の前提設定)参照）。
+  設定後は対象スイッチで`show ip route`の「Gateway of last resort」が設定されているか必ず確認すること。
+- 名古屋DCのレガシーセグメントのように、拠点内でstatic routeとして持っているだけの経路は
+  `redistribute ospf`/`redistribute eigrp`では拾われない（自ルーターのRIB上でstaticが
+  最良経路のままだとOSPF/EIGRP由来として扱われないため）。`router bgp`側にも
+  `redistribute static`を明示しないと他拠点から到達できない。
+- SNMPステータスが赤/灰色の場合の確認順序:
+  1. `MON-TYO`から対象IPへping（IP到達性そのものの確認。到達しない場合は上記の
+     ルーティング関連の問題を疑う）
+  2. 対象ノード側で`show access-lists 90`のhit countが増えているか（ACLで弾かれていないか）
+  3. コミュニティ文字列のtypo（Zabbix側・機器側で完全一致しているか）
+  4. UDP/161がGNS3上のリンク経路でブロックされていないか（クラウド/NATノードを経由する構成の場合）
+- ラボ用途のためSNMP v2c（コミュニティ平文）を使っているが、本番相当の検証をしたい場合は
+  SNMPv3（認証+暗号化）に切り替えることを推奨する。
+- Zabbix Appliance自体のディスク容量はデフォルトで小さめに切られていることがあるため、
+  監視対象・保持期間を増やす場合はQEMU VM設定でディスクサイズを拡張すること。
+
+## 9. 実機検証結果(2026-08)
+
+`three_site_dc_interconnect_topology.yml`を実際にGNS3(`vm` compute)へdeployし、`MON-TYO`から
+全拠点のRTR/L2スイッチをSNMPポーリングできることを確認した。IOSv/IOSvL2への`config:`はCLI
+自動投入非対応のため、`gns3lab.console`の`_push_ios_config`（enable→configure terminal→
+貼り付け→write memory）を流用したtelnet自動投入で10台へ投入し、`MON-TYO`はコンソールから
+[3章](#3-初回起動ネットワーク設定)の手順で固定IPを設定した。
+
+- 検証方法: `MON-TYO`のシェルから`curl`でZabbix API（`user.login`→`hostgroup.create`→
+  `host.create`（SNMPインターフェース付き）→`item.create`（type=20, `snmp_oid`指定）→
+  ポーリング後に`item.get`）を叩き、`TYO-RTR`/`OSA-RTR`/`NGY-RTR`/`ACCESS-RT-NGY`/
+  `SW-TYO-A`の5台で実際に`sysDescr`（OID `1.3.6.1.2.1.1.1.0`）の値取得に成功、
+  `host.get`の`interfaces[].available`が`1`（利用可能）になることを確認した。
+- 見つかった実機特有の問題（[6章](#6-監視対象ルータースイッチ側の前提設定)・[8章](#8-注意点トラブルシューティング)に反映済み）:
+  1. `iosvl2-switch`では`ip default-gateway`が効かない → `ip route 0.0.0.0 0.0.0.0 <RTR>`に変更
+  2. 名古屋DCのレガシーセグメント(`10.3.10.0/24`)がBGPへ再配布されず他拠点から不通
+     → `NGY-RTR`の`router bgp 65003`に`redistribute static`を追加
+  3. `ACCESS-RT-NGY`は`10.3.9.2`(NGY-RTRとの点間リンク)では恒久的に他拠点から不通のため、
+     監視ポーリング先を`10.3.10.1`に変更
+  4. Zabbix Appliance 7.4.13は`nmcli`未搭載・NetworkManager無効（[3章](#3-初回起動ネットワーク設定)参照）
