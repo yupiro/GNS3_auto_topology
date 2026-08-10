@@ -290,6 +290,12 @@ MON-TYOからのSNMPポーリングが届く。監視のために新規の再配
   追加しGNS3 VMの実NICへCloudノード（`HostAccess`）でブリッジする構成が使える。
   環境依存のため`gns3lab deploy`では完結せず、deploy後に追加の手動設定が必要。
   手順・実機で踏んだ落とし穴は[zabbix-monitoring-guide.md 10章](./zabbix-monitoring-guide.md#10-ホストpcからweb-uiに直接アクセスする任意)を参照。
+- 監視対象10台へ公式テンプレート「Cisco IOS by SNMP」を紐付けると、ICMP ping疎通・
+  CPU/メモリ使用率・全インターフェースのトラフィック/状態・障害トリガー(1ホストあたり
+  数十件)がまとめて有効になる。実機でリンクダウン→アラート発火→復旧→自動解消まで
+  確認済み。手順・注意点は[zabbix-monitoring-guide.md 12章](./zabbix-monitoring-guide.md#12-公式テンプレートの紐付けicmp-ping障害トリガー等)を参照。
+- Zabbix Web UIの`Monitoring > Maps`にトポロジーマップ（拠点構成をそのまま反映、障害時は
+  アイコンが自動着色）も登録可能。手順は[zabbix-monitoring-guide.md 11章](./zabbix-monitoring-guide.md#11-トポロジーマップの登録任意)を参照。
 
 ### 11.5 実機検証で見つかった問題
 

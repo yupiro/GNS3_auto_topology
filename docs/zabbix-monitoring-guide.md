@@ -21,6 +21,8 @@ Zabbixは本リポジトリのGNS3環境に**未導入**の前提で書いてい
 8. [注意点・トラブルシューティング](#8-注意点トラブルシューティング)
 9. [実機検証結果(2026-08)](#9-実機検証結果2026-08)
 10. [ホストPCからWeb UIに直接アクセスする(任意)](#10-ホストpcからweb-uiに直接アクセスする任意)
+11. [トポロジーマップの登録(任意)](#11-トポロジーマップの登録任意)
+12. [公式テンプレートの紐付け(ICMP ping・障害トリガー等)](#12-公式テンプレートの紐付けicmp-ping障害トリガー等)
 
 ## 1. 概要
 
@@ -196,8 +198,8 @@ Zabbix Applianceは汎用Linux VMであり、`gns3lab deploy`/`configure`の`con
 
 - 検証方法: `MON-TYO`のシェルから`curl`でZabbix API（`user.login`→`hostgroup.create`→
   `host.create`（SNMPインターフェース付き）→`item.create`（type=20, `snmp_oid`指定）→
-  ポーリング後に`item.get`）を叩き、`TYO-RTR`/`OSA-RTR`/`NGY-RTR`/`ACCESS-RT-NGY`/
-  `SW-TYO-A`の5台で実際に`sysDescr`（OID `1.3.6.1.2.1.1.1.0`）の値取得に成功、
+  ポーリング後に`item.get`）を叩き、[5章](#5-snmpホストの登録監視対象の追加)の登録対象一覧
+  10台すべてで実際に`sysDescr`（OID `1.3.6.1.2.1.1.1.0`）の値取得に成功、
   `host.get`の`interfaces[].available`が`1`（利用可能）になることを確認した。
 - 見つかった実機特有の問題（[6章](#6-監視対象ルータースイッチ側の前提設定)・[8章](#8-注意点トラブルシューティング)に反映済み）:
   1. `iosvl2-switch`では`ip default-gateway`が効かない → `ip route 0.0.0.0 0.0.0.0 <RTR>`に変更
@@ -280,3 +282,153 @@ UDPポートペア（`-netdev socket,udp=<相手の受信ポート>,localaddr=<�
 この問題は`config: `による自動投入や`gns3lab deploy`の通常フローでは発生しない
 （全ノードを新規作成・同時起動するため）。既存の稼働中トポロジーに後からアダプタを
 追加する場合にのみ踏む可能性がある。
+
+## 11. トポロジーマップの登録(任意)
+
+Zabbix Web UIの `Monitoring > Maps` に、実際のDCトポロジーを模したマップを登録できる。
+GNS3のトポロジー図をそのまま取り込む機能は無いため、`map.create` APIで手動構築する
+（Web UIのマップエディタから同じものをGUI操作で作ることも可能）。
+
+### 11.1 前提: 残りのスイッチもSNMPホスト登録する
+
+[5章](#5-snmpホストの登録監視対象の追加)の登録対象一覧のうち、`SW-TYO-A`以外の5台
+（`SW-TYO-B`/`SW-OSA-A`/`SW-OSA-B`/`SW-NGY-A`/`SW-NGY-B`）が未登録の場合は、
+`host.create`→`item.create`（[9章](#9-実機検証結果2026-08)の検証と同じ手順）で
+先に登録しておく。全10台が揃っている前提でマップを組む。
+
+### 11.2 map.create の構成
+
+`selements`（マップ要素）と`links`（要素間の接続線）を1回の`map.create`呼び出しで作る。
+`links`から要素を参照するための`selementid`は呼び出し側で仮の連番を振ってよく（実際の
+IDには作成時に自動的に置き換わる）、host要素は`elements: [{"hostid": "..."}]`で対象ホストを
+指定する。
+
+| 用途 | `elementtype` | 備考 |
+|---|---|---|
+| ホストと連動するアイコン（RTR/SW） | `0`（host） | `elements`必須。障害があると自動で色が変わる |
+| ホストと連動しない飾りアイコン（`WAN_Core`, `MON-TYO`自身） | `4`（image） | `elements`キー自体を省略する（空配列`[]`でもエラーになる） |
+
+既定のアイコンセットのIDは`image.get`（`imagetype: 1`）で取得できる。本トポロジーでは
+`Router_(64)`（RTR用）、`Switch_(64)`（スイッチ/`WAN_Core`用）、`Server_(64)`（`MON-TYO`用）
+を使用した。
+
+```json
+{
+  "jsonrpc": "2.0",
+  "method": "map.create",
+  "params": {
+    "name": "Three-Site DC Interconnect",
+    "width": 1000,
+    "height": 700,
+    "selements": [
+      {"selementid": "1", "elementtype": 4, "iconid_off": "155", "x": 480, "y": 40, "label": "WAN_Core"},
+      {"selementid": "2", "elementtype": 0, "iconid_off": "125", "x": 140, "y": 200, "elements": [{"hostid": "<TYO-RTRのhostid>"}]}
+    ],
+    "links": [
+      {"selementid1": "1", "selementid2": "2"}
+    ]
+  },
+  "id": 1
+}
+```
+
+ペイロードが長くなるため、[10章](#10-ホストpcからweb-uiに直接アクセスする任意)と同様に
+MON-TYOのコンソール上でJSONファイルへheredocで書き出し、`curl -d @ファイル名`で送信すると
+telnet経由でも安定して投入できる（1行の巨大な`-d '...'`はコンソールの行折り返しで壊れやすい）。
+
+### 11.3 レイアウト（本トポロジーの実例）
+
+`WAN_Core`を最上部に置き、東京・大阪・名古屋の3クラスタを配置、実際のGNS3上の配線
+（[topology.yml](../examples/three_site_dc_interconnect_topology.yml)の`links:`）と
+一致させて11本の接続線を引いた。VPCS端末（Web/DB/Legacy-NGY）はSNMP監視対象外のため
+マップには含めていない。
+
+| 接続 | 内容 |
+|---|---|
+| `WAN_Core` - 各拠点RTR | 拠点間WAN（IPsec/GRE、実際はここにトンネルが通る） |
+| 各拠点RTR - `SW-*-A` | 拠点アクセス層への接続 |
+| `SW-*-A` - `SW-*-B` | アクセス層冗長リンク（STP、実際は2本あるが線は1本で表現） |
+| `SW-TYO-B` - `MON-TYO` | 監視サーバー自身の接続点 |
+| `NGY-RTR` - `ACCESS-RT-NGY` | 名古屋レガシーセグメント収容ルーター |
+
+### 11.4 ハマった点
+
+- `elementtype`は`0`=host, `1`=map, `2`=trigger, `3`=host group, `4`=image。
+  imageは`2`ではなく`4`（`2`はtrigger）。誤って`2`を指定すると
+  `"Incorrect value for field \"elements\": cannot be empty."`という紛らわしいエラーになる
+  （実際の原因はelementtype違いであってelementsの中身ではない）。
+- host要素（`elementtype: 0`）は`elements`が必須（空だとエラー）、image要素
+  （`elementtype: 4`）は`elements`キー自体を省略する（`[]`を渡すとこちらもエラーになる）。
+
+## 12. 公式テンプレートの紐付け(ICMP ping・障害トリガー等)
+
+[5章](#5-snmpホストの登録監視対象の追加)の手順で作った各ホストは、初期状態では`sysDescr`を
+取るだけのカスタムアイテム1個しか持たない。Zabbix公式テンプレートを紐付けると、ICMP
+到達性・CPU/メモリ・全インターフェースのトラフィックと状態・障害トリガーがまとめて有効になる。
+
+### 12.1 前提: fpingの確認
+
+ICMP ping系アイテム（`icmpping`/`icmppingloss`/`icmppingsec`。Simple checkと呼ばれる種別で、
+Zabbix Agentのインストール有無に関係なくZabbix server自身がICMPを送って測定する）には
+`fping`（SUIDでroot権限を持つバイナリ）が必要。Zabbix Appliance 7.4.13には
+`/usr/sbin/fping`が最初から導入・SUID設定済みで、追加作業なしに使える
+（`which fping`、`ls -la /usr/sbin/fping`で確認できる）。IPv6用の`fping6`は入っていないが、
+本トポロジーはIPv4のみなので問題ない。
+
+### 12.2 テンプレートを選ぶ
+
+`template.get`（または`Data collection > Templates`の検索）で、Cisco機器向けの公式テンプレートを
+確認できる。ルーター(IOSv)・スイッチ(IOSvL2)いずれも「Cisco IOS by SNMP」で問題なく動作する。
+
+| テンプレート | 用途 |
+|---|---|
+| `Cisco IOS by SNMP` | Cisco IOS系機器全般向け。ICMP ping・CPU・メモリ・インターフェース検出(LLD)・ハードウェア情報・障害トリガーを一式含む |
+| `ICMP Ping` | ping疎通のみの汎用テンプレート。**`Cisco IOS by SNMP`は内部でこれを取り込み済みのため、単独では使わない**（下記12.3参照） |
+
+### 12.3 ハマった点: テンプレートの重複リンクはエラーになる
+
+`ICMP Ping`と`Cisco IOS by SNMP`を両方直接ホストに紐付けようとすると、
+`"Cannot inherit item with key \"icmpping\" ... because an item with the same key is already inherited from template \"ICMP Ping\""`
+というエラーになる。`Cisco IOS by SNMP`は`ICMP Ping`をテンプレート内部で既にリンクしている
+（テンプレートのテンプレート、というZabbixの入れ子構造）ため、**`Cisco IOS by SNMP`だけを
+直接リンクすれば`ICMP Ping`のアイテム/トリガーも自動的についてくる**。二重にリンクする必要はない。
+
+```json
+{
+  "jsonrpc": "2.0",
+  "method": "host.update",
+  "params": {"hostid": "<対象のhostid>", "templates": [{"templateid": "10218"}]},
+  "id": 1
+}
+```
+
+（`templates`パラメータは既存のテンプレートリンクを丸ごと置き換える。追加ではなく上書きな点に注意）
+
+`templateid`はZabbixインスタンスごとに異なる場合があるため、`template.get`で
+`"Cisco IOS by SNMP"`を検索して確認すること。
+
+### 12.4 IOSvL2(スイッチ)側で一部アイテムが「unsupported」になる点について
+
+`Cisco IOS by SNMP`をIOSvL2スイッチにリンクすると、ファン/電源/温度センサー、CPU、メモリ、
+ハードウェアシリアル番号などの一部アイテムが`state: 1`（unsupported）になり、
+`"No Such Object available on this agent at this OID"`のエラーが付く。これは仮想スイッチ
+イメージがそれらのMIB（entPhysicalTable、ciscoMemoryPool等）を実装していないためで、
+異常ではない。ICMP ping・インターフェースのトラフィック/状態・sysDescr等、対応する項目は
+問題なく動作する。IOSv(ルーター)側はCPU/メモリを含めほぼ全項目が正常に取得できる。
+
+### 12.5 実機での動作確認(2026-08)
+
+10台全てに`Cisco IOS by SNMP`を紐付け、以下を実際に確認した。
+
+- ICMP ping: 全ホストで`icmpping=1`（到達）、応答時間数msで即座に値が入る
+- インターフェース自動検出: `SW-TYO-A`（16アダプタ）で全16ポート分のトラフィック/エラー/
+  discard/状態/速度アイテムが自動生成された
+- 障害トリガー: TYO-RTRだけで34件自動生成（Link down、High CPU utilization、
+  High memory utilization、High error rate、High bandwidth usage、Device has been replaced、
+  Host has been restarted、No SNMP data collection 等）
+- **実際のアラート発火→自動解消を確認**: STPでblocking状態（実トラフィックへの影響なし）の
+  `SW-TYO-B`の`GigabitEthernet0/1`を一時`shutdown`したところ、
+  `Cisco IOS: Interface Gi0/1(): Link down`（severity: Average）が即座に`problem.get`に
+  現れ、`no shutdown`で復旧後は次のポーリングで自動的にクローズされた
+  （`problem.get`の結果が空に戻ることを確認）。監視・アラートのパイプラインが
+  実機で正しく動作していることを実証済み。
