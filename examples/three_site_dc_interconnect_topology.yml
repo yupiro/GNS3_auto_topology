@@ -269,10 +269,25 @@ nodes:
   # 監視サーバー (Zabbix Appliance, QEMU)。config: によるCLI自動投入は非対応のため
   # デプロイ後にGNS3コンソールからネットワーク設定(10.1.1.20/24, GW 10.1.1.1)を
   # 手動投入すること。導入手順は docs/zabbix-monitoring-guide.md を参照。
+  #
+  # ホストPCからZabbix Web UIに直接アクセスしたい場合(任意): adapter1をHostAccessへ
+  # 接続する構成にしている。deploy後に(1) MON-TYOをadapters:2に変更、(2) HostAccessの
+  # properties.ports_mapingでGNS3 VMの実NICへブリッジ、(3) MON-TYO側でeth1に固定IPを
+  # 設定、という3つの手動手順が必要(gns3lab未対応のため)。
+  # 詳細手順・実機で踏んだ落とし穴(QEMUノードのUDPトンネルポート不整合)は
+  # docs/zabbix-monitoring-guide.md 10章を参照。不要ならMON-TYOとHostAccess間の
+  # リンク・HostAccessノードごと削除してよい。
   MON-TYO:
     template: zabbix-server
     x: -500
     y: 50
+
+  # ホストPCからのアクセス用ブリッジ(任意)。単体では機能せず、上記MON-TYOのコメントの
+  # 手動手順(3つ)が別途必要。
+  HostAccess:
+    template: cloud
+    x: -650
+    y: -50
 
   # ============================================================
   # 大阪DC (OSA) - EIGRP AS 100
@@ -572,6 +587,7 @@ links:
   - [SW-TYO-A:3/0, Web-TYO:0/0]
   - [SW-TYO-B:2/0, DB-TYO:0/0]
   - [SW-TYO-B:3/0, MON-TYO:0/0]
+  - [MON-TYO:1/0, HostAccess:0/0]
 
   # 大阪DC アクセス層
   - [OSA-RTR:1/0, SW-OSA-A:0/0]
@@ -647,8 +663,21 @@ notes:
     y: 130
     text: |
       MON-TYO (Zabbix Appliance)
-      10.1.1.20/24, GW 10.1.1.1
+      eth0: 10.1.1.20/24, GW 10.1.1.1
       SNMP v2c RO (community: SnmpRoZbx2026, ACL 90)で
       全RTR(Lo0)・全スイッチSVI(Vlan1)をポーリング
       config自動投入は非対応。手順は
       docs/zabbix-monitoring-guide.md 参照
+      eth1(adapter1, 任意): HostAccess経由でホストPCから
+      Web UIに直接アクセスする場合のみ使用。詳細は
+      docs/zabbix-monitoring-guide.md 10章参照
+
+  - x: -750
+    y: -50
+    text: |
+      HostAccess (Cloudノード, 任意)
+      GNS3 VMの実NICへブリッジし、ホストPCから
+      MON-TYOのeth1(例: 192.168.80.200/24)へ直接
+      アクセスできるようにする。properties.ports_mapping
+      は環境依存のため手動設定が必要(docs/zabbix-
+      monitoring-guide.md 10章)。不要ならノードごと削除可

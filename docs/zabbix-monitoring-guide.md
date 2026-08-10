@@ -20,6 +20,7 @@ Zabbixは本リポジトリのGNS3環境に**未導入**の前提で書いてい
 7. [config: 自動投入の対応状況](#7-config-自動投入の対応状況)
 8. [注意点・トラブルシューティング](#8-注意点トラブルシューティング)
 9. [実機検証結果(2026-08)](#9-実機検証結果2026-08)
+10. [ホストPCからWeb UIに直接アクセスする(任意)](#10-ホストpcからweb-uiに直接アクセスする任意)
 
 ## 1. 概要
 
@@ -205,3 +206,77 @@ Zabbix Applianceは汎用Linux VMであり、`gns3lab deploy`/`configure`の`con
   3. `ACCESS-RT-NGY`は`10.3.9.2`(NGY-RTRとの点間リンク)では恒久的に他拠点から不通のため、
      監視ポーリング先を`10.3.10.1`に変更
   4. Zabbix Appliance 7.4.13は`nmcli`未搭載・NetworkManager無効（[3章](#3-初回起動ネットワーク設定)参照）
+
+## 10. ホストPCからWeb UIに直接アクセスする(任意)
+
+MON-TYOの`10.1.1.0/24`はGNS3ラボ内の仮想セグメントであり、通常はGNS3サーバーが動く
+ホストPCから直接到達できない（`gns3lab`が動いているPC自身から`ping 10.1.1.20`しても
+届かない）。ブラウザでZabbix Web UIを直接開きたい場合は、MON-TYOに2枚目のNICを追加し、
+GNS3 VMの実ネットワークインターフェースへ**Cloudノードでブリッジ**する構成を追加する。
+
+`three_site_dc_interconnect_topology.yml`には`MON-TYO`の2番目のアダプタ(`adapter1`)と
+`HostAccess`（Cloudノード、role名`cloud`）ノードの接続だけは定義済みだが、以下3点は
+`gns3lab`が対応していない/環境依存のため、**deploy後に手動で行う必要がある**。
+
+### 10.1 手順
+
+1. **MON-TYOのアダプタ数を2に変更**（ノードは停止してから変更）
+
+   ```
+   PUT /v2/projects/{project_id}/nodes/{mon_tyo_node_id}
+   {"properties": {"adapters": 2}}
+   ```
+
+2. **HostAccess(Cloudノード)をGNS3 VMの実NICにブリッジ**。ブリッジ先インターフェース名は
+   環境によって異なる（`gns3lab_config.yml`のGNS3サーバーが動くマシン側で、ホストPCから
+   到達できるアダプタ名を確認すること。本リポジトリの検証環境では`vm` computeの`eth0`が
+   ホストPCのVMware host-onlyアダプタ(`VMnet1`, `192.168.80.0/24`)と同一セグメントだった）。
+
+   ```
+   GET /v2/computes/{compute_id}/network/interfaces   # インターフェース名を確認
+   PUT /v2/projects/{project_id}/nodes/{hostaccess_node_id}
+   {"properties": {"ports_mapping": [
+       {"name": "eth0", "interface": "<実インターフェース名>", "port_number": 0, "type": "ethernet"}
+   ]}}
+   ```
+
+3. **MON-TYOのeth1に、ブリッジ先セグメント内の未使用な静的IPを設定**（GNS3コンソールから。
+   [3章](#3-初回起動ネットワーク設定)と同じ`ifcfg`方式）。
+
+   ```
+   cat > /etc/sysconfig/network-scripts/ifcfg-eth1 << 'EOF'
+   DEVICE=eth1
+   BOOTPROTO=none
+   ONBOOT=yes
+   TYPE=Ethernet
+   NM_CONTROLLED=no
+   IPADDR=192.168.80.200
+   NETMASK=255.255.255.0
+   EOF
+   ifup eth1
+   ```
+
+   （デフォルトゲートウェイは設定不要。eth0側の`10.1.1.1`宛デフォルトルートはそのまま
+   ラボ内トラフィック用に残る。同一セグメント内のホストPCへは直接到達できる）
+
+4. ホストPCのブラウザで `http://<eth1に設定したIP>/` を開く。
+
+### 10.2 実機で踏んだ落とし穴: QEMUノードのUDPトンネルポート不整合
+
+**既にリンクで接続され起動中のQEMUノードに、後からアダプタを追加すると、既存リンクの
+反対側ノードを再起動しない限りリンクが切れる。** GNS3のQEMUノードはリンクごとに固定の
+UDPポートペア（`-netdev socket,udp=<相手の受信ポート>,localaddr=<自分の受信ポート>`）を
+プロセス起動時のコマンドラインに焼き込む。片方のノード（例: MON-TYO）だけ停止→
+`adapters`変更→起動、を行うと、そのノードの当該アダプタのUDPポートが再割り当てされるが、
+**起動しっぱなしの反対側ノード（例: SW-TYO-B）のコマンドラインは変わらない**ため、
+双方のポートが噛み合わなくなり、リンクが確立しない（新しい側は`ip link`上は`UP`でも
+`link is not ready`、相手側の`show interfaces status`は`connected`のまま食い違う）。
+
+**対処**: アダプタを追加した側のノードを起動した**後**に、リンクの反対側ノードも
+一度`stop`→`start`する（または該当リンクを一度削除して張り直してから両ノードを起動する）。
+両ノードが同じタイミングで（=お互い最新のポート情報を反映して）起動していれば正しく
+ペアリングされる。
+
+この問題は`config: `による自動投入や`gns3lab deploy`の通常フローでは発生しない
+（全ノードを新規作成・同時起動するため）。既存の稼働中トポロジーに後からアダプタを
+追加する場合にのみ踏む可能性がある。

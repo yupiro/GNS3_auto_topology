@@ -24,3 +24,5 @@ templates:
   # 監視サーバー (Zabbix Appliance、QEMU。config自動投入は非対応。
   # 導入手順は docs/zabbix-monitoring-guide.md 参照。実テンプレート名は導入時に付けた名前に合わせる)
   zabbix-server: "Zabbix Appliance 7.4.13"
+  # ホストPCから監視サーバー等に直接アクセスするためのブリッジ用 (GNS3標準搭載)
+  cloud: Cloud

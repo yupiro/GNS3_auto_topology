@@ -286,6 +286,10 @@ MON-TYOからのSNMPポーリングが届く。監視のために新規の再配
   Web UI（`https://10.1.1.20`）から、それぞれ手動で行う。
 - ラボ用途のためSNMP v2c（コミュニティベース）を採用しているが、実運用ではSNMPv3
   （認証・暗号化あり）への置き換えを推奨する。
+- ホストPCのブラウザから直接Web UIを開きたい場合（任意）は、`MON-TYO`に2枚目のNICを
+  追加しGNS3 VMの実NICへCloudノード（`HostAccess`）でブリッジする構成が使える。
+  環境依存のため`gns3lab deploy`では完結せず、deploy後に追加の手動設定が必要。
+  手順・実機で踏んだ落とし穴は[zabbix-monitoring-guide.md 10章](./zabbix-monitoring-guide.md#10-ホストpcからweb-uiに直接アクセスする任意)を参照。
 
 ### 11.5 実機検証で見つかった問題
 
