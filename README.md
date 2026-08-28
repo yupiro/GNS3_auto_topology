@@ -75,6 +75,7 @@ templates:
   ios-router: c3725                          # 環境によっては c7200 等に読み替え
   iosv-router: "Cisco IOSv 15.9(3)M12"
   asav-firewall: "Cisco ASAv 9.24.1 CML"
+  iosvl2-switch: "Cisco IOSvL2 15.2(20200924:215240)"  # STP/VLAN検証用のL2スイッチ
 ```
 
 - トポロジーYAML側の `template:` は常にこの対応表のキー（役割名）を書きます。
@@ -91,6 +92,8 @@ templates:
   機種依存（例: c3725系は `FastEthernet0/0`、IOSv系は `GigabitEthernet0/0`）なので、
   対応表で全く異なるプラットフォームに差し替えると `config:` の内容と機種が一致しなくなります。
   同じインターフェース構成・CLI体系を持つ機種同士（例: `c3725` ↔ `c7200`）の読み替えに使ってください。
+- SONiC-VS/FRR/Cumulus VX/OPNsense/MikroTik CHR/OpenWrtなど無料で導入済みの機種の特徴・
+  ログイン情報・基本操作は [free-appliances-guide.md](docs/free-appliances-guide.md) を参照。
 
 ## 使い方
 
@@ -166,6 +169,19 @@ templates:
 - `examples/nat_topology.yml`: 内部LAN(PC1/PC2/SVR1) - NATルーター(R1) - 外部ホスト(EXT-PC) による
   動的PAT(overload)と静的NATの検証トポロジー
   - 設計書: [基本設計書](docs/nat-basic-design.md) / [詳細設計書](docs/nat-detailed-design.md)
+- `examples/vxlan_evpn_topology.yml`: SPINE(FRR, BGP EVPN Route Reflector) - LEAF1/LEAF2
+  (Cumulus VX, VTEP) によるVXLAN/EVPNファブリック。L2VNI 10010でPC1/PC2のセグメントを
+  ストレッチする
+  - 設計書: [基本設計書](docs/vxlan-evpn-basic-design.md) / [詳細設計書](docs/vxlan-evpn-detailed-design.md)
+- `examples/three_site_dc_interconnect_topology.yml`: 東京DC/大阪DC/名古屋DCの3拠点をCisco機器
+  で接続する中規模データセンター間トポロジー。拠点間はIPsec保護GREトンネルのフルメッシュ +
+  eBGP、拠点内はOSPF(東京・名古屋、それぞれ別プロセス)/EIGRP(大阪)とし境界ルーターで
+  IGP<->BGPを相互再配布(route-mapのtagでループ防止)。名古屋のレガシーセグメントはstatic route
+  + redistribute staticでOSPFへ、各拠点アクセス層はIOSvL2スイッチ2台の冗長ループをSTP
+  (Rapid PVST+)で保護する。監視サーバー`MON-TYO`(Zabbix Appliance)が東京DC LANに常駐し、
+  全拠点のRTR/L2スイッチをSNMP v2cでポーリングする(監視サーバーの組み込み例)
+  - 設計書: [基本設計書](docs/three-site-dc-interconnect-design.md)
+  - 監視サーバー導入手順: [zabbix-monitoring-guide.md](docs/zabbix-monitoring-guide.md)
 
 ### 2b. ノードに初期設定を持たせる（config自動投入）
 
@@ -195,10 +211,41 @@ nodes:
 ```
 
 - 対応ノード種別: dynamips/IOU系ルータ（`enable` → `configure terminal` → 設定投入 →
-  `end` → `write memory`）、VPCS（プロンプト待ちで行ごとに投入）。それ以外の種別は
-  自動投入できないため警告を出してスキップします。
+  `end` → `write memory`）、VPCS（プロンプト待ちで行ごとに投入）、SONiC-VS（`platform: sonic`
+  を指定したQEMUノードのみ。下記参照）。それ以外の種別は自動投入できないため警告を出して
+  スキップします。
 - enableパスワードが設定されているテンプレートの場合は `enable_password:` をノードに
   追加してください。
+
+**SONiC-VSへの自動投入（`platform: sonic`）**
+
+SONiC-VSはIOSと違い「ログイン→bashシェル」のモデルのため、`platform: sonic` を指定した
+ノードだけ専用のログイン→`vtysh`投入ロジックを使います。
+
+```yaml
+nodes:
+  sw1:
+    template: sonic-switch
+    platform: sonic          # これが無いと他のQEMU系同様「未対応」でスキップされる
+    x: 0
+    y: 0
+    # username / password省略時は admin / YourPaSsWoRd (SONiC-VSのデフォルト)
+    config: |
+      router bgp 65000
+       neighbor 10.0.0.2 remote-as 65001
+       address-family ipv4 unicast
+        neighbor 10.0.0.2 activate
+       exit-address-family
+```
+
+- ログイン（`login:`→ユーザ名→`Password:`→パスワード）→ `vtysh` → `configure terminal`
+  → 各行投入 → `end` → `write memory` → `exit` という流れで投入します。
+- `config:` に書けるのは **vtysh (FRR) が扱うルーティング設定**（`router bgp`/`router ospf`/
+  `ip route`/`route-map` など）のみです。インターフェースIPやVLANなどSONiC本体の
+  `config_db` 側の設定（`sudo config interface ip add ...` 等）は対象外のため、
+  GNS3コンソールから手動で投入してください。
+- SONiC-VSは起動に数分かかる（swss/syncd/bgp/teamd等の複数dockerコンテナが立ち上がる）
+  ため、ログインプロンプト検出は最大300秒待った上でタイムアウトします。
 - 投入結果はノードごとに `ノード名: OK` / `ノード名: 失敗 - 理由` の形式で表示され、
   1ノードの失敗が他ノードの投入を止めることはありません。
 - タイミング依存の自動操作のため、初回はGNS3のWebUIでコンソールを開いて実際に

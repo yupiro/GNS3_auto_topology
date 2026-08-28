@@ -1,0 +1,683 @@
+# 中規模データセンター3拠点間接続トポロジー(東京DC/大阪DC/名古屋DC)
+# Ciscoの実機装置のみで構成(WAN_Coreおよび拠点内アクセススイッチ間の配線を表す
+# "switch"ロールは配線そのものを表すダミーノードで、プロトコルを話す機能ノードは
+# すべて iosv-router(L3ルーター) / iosvl2-switch(L2スイッチ, STP検証用) のみ使用)。
+#
+# 構成:
+#   東京DC(TYO) / 大阪DC(OSA) / 名古屋DC(NGY) の3拠点を、インターネット/広域網想定の
+#   共有セグメント(WAN_Core)経由で相互にIPsec保護されたGREトンネルで結び(フルメッシュ、
+#   計3本)、トンネル区間ではeBGPで拠点間の経路交換を行う。
+#
+#   各拠点内(DC内)はそれぞれ独立したIGPドメインとし、境界ルーターでBGPと相互再配布する:
+#     - 東京DC: OSPF area 0 (プロセス1、名古屋のプロセス1とは独立したドメイン)
+#     - 大阪DC: EIGRP AS 100
+#     - 名古屋DC: OSPF area 0 (プロセス1) + レガシーセグメントをstatic routeで収容し
+#       redistribute staticでOSPFへ再配布
+#
+#   各拠点のアクセス層は2台のL2スイッチ(iosvl2-switch)を2本のリンクで冗長接続した
+#   ループ構成とし、STP(Rapid PVST+)でどちらか一方のリンクをブロックして
+#   ループを防止する(片方のスイッチ側を優先度4096にしてルートブリッジに固定)。
+#
+#   TYO-RTR / OSA-RTR / NGY-RTR / ACCESS-RT-NGY : Cisco IOSv 15.9(3)M12 (L3ルーター)
+#   SW-*-A / SW-*-B                             : Cisco IOSvL2 (L2スイッチ, STP有効)
+#   WAN_Core                                     : Ethernet switch (WAN共有セグメントの配線)
+#   Web-* / DB-* / Legacy-NGY                    : VPCS (各セグメントの代表端末)
+#   MON-TYO                                      : Zabbix Appliance (QEMU) - 東京DC LANに常駐する
+#     監視サーバー。SNMP(v2c, RO)で全RTR/全L2スイッチをポーリングする。導入手順は
+#     docs/zabbix-monitoring-guide.md を参照。role名 zabbix-server は
+#     gns3lab_templates.yml.example に例あり(要環境ごとの実テンプレート登録)。
+#     config: によるCLI自動投入は非対応(Linux VMのため他の無料アプライアンス群と同様)。
+#     デプロイ後にGNS3コンソールからネットワーク設定とZabbix Web UI側のホスト登録が必要。
+#
+#   template: は実テンプレート名の代わりに役割名 (iosv-router / iosvl2-switch / switch) を
+#   指定している。gns3lab_templates.yml で環境ごとの実テンプレート名に対応付けること。
+#   iosvl2-switch は本リポジトリに新規追加した役割名。README/gns3lab_templates.yml.example
+#   の説明を参照し、GNS3サーバーに Cisco IOSvL2 相当のL2スイッチイメージを登録した上で
+#   対応付けること。
+#
+# --- 実機検証(GNS3)で判明した問題と対処 (監視サーバー追加時に発見) ---
+#   1. iosvl2-switch では `ip default-gateway` が効かない(自拠点RTRへping可能でも
+#      `show ip route` の Gateway of last resort が not set のままで、他拠点からの
+#      応答が届かない)。`ip route 0.0.0.0 0.0.0.0 <自拠点RTRのLAN側IP>` (静的デフォルト
+#      ルート)に置き換えて解決。
+#   2. NGY-RTRの `router bgp 65003` は `redistribute ospf 1 ...` のみでは名古屋レガシー
+#      セグメント(10.3.10.0/24)をBGPへ再配布できない。NGY-RTR自身のRIB上では
+#      10.3.10.0/24の最良経路が(OSPF経由ではなく)static route自体のため、
+#      `redistribute ospf` の対象に入らない。`router bgp 65003` に
+#      `redistribute static` を追加して解決(tag100を持つBGP由来経路ではない自拠点発の
+#      staticなのでBLOCK-BGP-TAGは不要)。
+#   3. ACCESS-RT-NGYの監視ポーリング先は `10.3.9.2`(NGY-RTRとの点間リンク)ではなく
+#      `10.3.10.1`(レガシーセグメント側、上記2.の修正でBGP到達可能)を使うこと。
+#      10.3.9.0/30はどのIGP/BGPにも広告されないため恒久的に他拠点から到達不可。
+#
+# --- IPアドレス計画 ---
+#   Loopback0(router-id)     : TYO-RTR=1.1.1.1, OSA-RTR=2.2.2.2, NGY-RTR=3.3.3.3
+#   WAN共有セグメント(IPsec対向): 172.16.0.0/24
+#     TYO-RTR Gi0/0=.1, OSA-RTR Gi0/0=.2, NGY-RTR Gi0/0=.3
+#   GREトンネル(フルメッシュ, 各/30):
+#     Tunnel12 (TYO<->OSA): 172.31.12.0/30 (TYO=.1, OSA=.2)
+#     Tunnel23 (OSA<->NGY): 172.31.23.0/30 (OSA=.1, NGY=.2)
+#     Tunnel13 (TYO<->NGY): 172.31.13.0/30 (TYO=.1, NGY=.2)
+#
+#   東京DC(TYO): LAN 10.1.1.0/24 (TYO-RTR Gi0/1=.1, Web-TYO=.10, DB-TYO=.11)
+#   大阪DC(OSA): LAN 10.2.1.0/24 (OSA-RTR Gi0/1=.1, Web-OSA=.10, DB-OSA=.11)
+#   名古屋DC(NGY):
+#     LAN                    : 10.3.1.0/24 (NGY-RTR Gi0/1=.1, Web-NGY=.10, DB-NGY=.11)
+#     NGY-RTR - ACCESS-RT-NGY間: 10.3.9.0/30  (NGY-RTR Gi0/2=.1, ACCESS-RT-NGY Gi0/0=.2)
+#     レガシーセグメント        : 10.3.10.0/24 (ACCESS-RT-NGY Gi0/1=.1, Legacy-NGY=.10)
+#
+#   監視(SNMP): 各拠点LANのL2スイッチにmgmt用SVI(Vlan1)を追加し、監視サーバー
+#     MON-TYO(10.1.1.20, 東京DC LAN上)から全拠点のRTR/スイッチをSNMP v2c(RO)で
+#     ポーリングする。コミュニティ文字列は全ノード共通で SnmpRoZbx2026、
+#     ACL 90でMON-TYOのIP(10.1.1.20)のみを送信元として許可する。
+#       SW-TYO-A Vlan1=10.1.1.91  SW-TYO-B Vlan1=10.1.1.92
+#       SW-OSA-A Vlan1=10.2.1.91  SW-OSA-B Vlan1=10.2.1.92
+#       SW-NGY-A Vlan1=10.3.1.91  SW-NGY-B Vlan1=10.3.1.92
+#     大阪/名古屋のLAN(10.2.1.0/24, 10.3.1.0/24)は既存のIGP<->BGP相互再配布経路で
+#     東京DC LAN(10.1.1.0/24)へ到達可能なため、監視トラフィックのための追加ルーティング
+#     設定は不要(スイッチのみ `ip default-gateway` で自拠点RTRへの返信経路を明示)。
+#     ACCESS-RT-NGYのみデフォルトルートが未設定だったため
+#     `ip route 0.0.0.0 0.0.0.0 10.3.9.1` を追加し、監視サーバーからの到達性を確保した。
+#
+# --- ルーティング設計 ---
+#   WAN(拠点間): eBGP フルメッシュ (TYO=AS65001, OSA=AS65002, NGY=AS65003)、
+#     GREトンネルのトンネルIP同士でピアリング。トンネル自体はIPsec(crypto isakmp +
+#     ipsec profile + tunnel protection、mode transport)で保護。
+#   拠点内(IGP): 東京=OSPF area0 / 大阪=EIGRP AS100 / 名古屋=OSPF area0(東京とは別プロセス)
+#   相互再配布(境界ルーター上、ループ防止にroute-mapでtag 100を使用):
+#     - IGP -> BGP: 自拠点のIGP内部経路のみを再配布(tag 100が付いた経路=BGP由来の
+#       経路は再配布時にdenyし、BGP<->IGP<->BGPのループを防止)
+#     - BGP -> IGP: BGPで学習した他拠点経路を自拠点IGPへ再配布する際にtag 100を付与
+#     - 名古屋のレガシーセグメント(10.3.10.0/24)はOSPFのnetwork文に含めず、
+#       NGY-RTRのstatic route + `redistribute static subnets` でOSPFへ再配布
+#       (再配布時はO E2として学習される。他拠点からもBGP経由で到達可能にするため
+#       NGY-RTR上のBGP再配布は `match internal external 1 external 2` でE2経路も含める)
+#
+#   拠点内L2冗長化(STP): 各拠点で SW-*-A(ルート優先度4096) <-2本リンク-> SW-*-B の
+#     ループを構成し、Rapid PVST+ でSW-*-B側の片方のポートをブロックする。
+#
+# --- 検証手順の例 (deploy後) ---
+#   1. 各RTRで `show crypto isakmp sa` / `show crypto ipsec sa` → 各トンネルでIPsec SAが
+#      確立していること(TYO-RTRなら対OSA・対NGYの2本)
+#   2. 各RTRで `show ip bgp summary` → 他拠点2つとBGPネイバーがEstablishedであること
+#   3. TYO-RTRで `show ip route` → 10.2.1.0/24(OSA LAN)がB(BGP経由)、拠点内では
+#      `show ip ospf database` 経由でO E2として10.2.1.0/24を学習していること
+#   4. NGY-RTRで `show ip route static` → 10.3.10.0/24(レガシー)がstaticで見え、
+#      `show ip ospf database external` にO E2として現れていること
+#   5. Web-TYO -> Web-OSA へ ping → OSPF(TYO)->BGP->EIGRP(OSA) 相互再配布による疎通確認
+#   6. Web-TYO -> Legacy-NGY(10.3.10.10) へ ping →
+#      OSPF(TYO)->BGP->OSPF(NGY, static再配布分)の疎通確認
+#   7. SW-TYO-Bで `show spanning-tree vlan 1` → SW-TYO-Aへの2本のリンクのうち
+#      片方がFWD、もう片方がBLK(alternate)になっていること
+#   8. SW-TYO-BのBLKポート側のケーブルを一旦抜いてFWD側だけにしても
+#      Web-TYO <-> DB-TYO 間のpingが継続すること(ループ防止 かつ 冗長化の両立確認)
+#   9. MON-TYOにネットワーク設定(10.1.1.20/24, GW 10.1.1.1)を投入した後、
+#      `snmpwalk -v2c -c SnmpRoZbx2026 <対象IP> system` が全RTR(1.1.1.1/2.2.2.2/3.3.3.3/
+#      ACCESS-RT-NGYの10.3.9.2)・全スイッチSVI(10.x.1.91/.92)に対して応答すること。
+#      応答後、Zabbix Web UIの「データ収集 > ホスト」でSNMPインターフェースとして
+#      各ノードを登録し、テンプレート「Cisco IOS by SNMP」等を割り当てる
+#      (手順の詳細はdocs/zabbix-monitoring-guide.md参照)
+#
+# --- 注意 ---
+#   Cisco IOSv / IOSvL2 はQEMU系ノードのため、`gns3lab deploy` のCLI自動投入
+#   (dynamips/IOU/VPCSのみ対応)は非対応です。ルーター/スイッチへの設定は
+#   GNS3のコンソールから手動で投入してください(このファイルの config: の内容をそのまま貼り付け)。
+#
+#   IOSvL2のアダプタ/ポート番号はIOSvと同様「GigabitEthernet0/N = N/0」を想定していますが、
+#   実際の登録テンプレートによって異なる場合があるため、`gns3lab templates` で
+#   ports欄を確認してから links: を調整してください。
+
+name: three_site_dc_interconnect_lab
+
+nodes:
+  # --- WAN (拠点間IPsec対向用の共有セグメント) ---
+  WAN_Core:
+    template: switch
+    x: 0
+    y: -50
+
+  # ============================================================
+  # 東京DC (TYO) - OSPF area 0
+  # ============================================================
+  TYO-RTR:
+    template: iosv-router
+    x: -450
+    y: -250
+    config: |
+      hostname TYO-RTR
+      interface Loopback0
+       ip address 1.1.1.1 255.255.255.255
+      interface GigabitEthernet0/0
+       ip address 172.16.0.1 255.255.255.0
+       no shutdown
+      interface GigabitEthernet0/1
+       ip address 10.1.1.1 255.255.255.0
+       no shutdown
+      crypto isakmp policy 10
+       encryption aes 256
+       hash sha256
+       authentication pre-share
+       group 14
+      crypto isakmp key VpnTyoOsa2026 address 172.16.0.2
+      crypto isakmp key VpnTyoNgy2026 address 172.16.0.3
+      crypto ipsec transform-set TS esp-aes 256 esp-sha256-hmac
+       mode transport
+      crypto ipsec profile GRE-PROTECT
+       set transform-set TS
+      interface Tunnel12
+       ip address 172.31.12.1 255.255.255.252
+       tunnel source GigabitEthernet0/0
+       tunnel destination 172.16.0.2
+       tunnel protection ipsec profile GRE-PROTECT
+       no shutdown
+      interface Tunnel13
+       ip address 172.31.13.1 255.255.255.252
+       tunnel source GigabitEthernet0/0
+       tunnel destination 172.16.0.3
+       tunnel protection ipsec profile GRE-PROTECT
+       no shutdown
+      route-map TAG-FROM-BGP permit 10
+       set tag 100
+      route-map BLOCK-BGP-TAG deny 10
+       match tag 100
+      route-map BLOCK-BGP-TAG permit 20
+      router ospf 1
+       router-id 1.1.1.1
+       network 1.1.1.1 0.0.0.0 area 0
+       network 10.1.1.0 0.0.0.255 area 0
+       redistribute bgp 65001 subnets route-map TAG-FROM-BGP
+      router bgp 65001
+       bgp router-id 1.1.1.1
+       bgp log-neighbor-changes
+       neighbor 172.31.12.2 remote-as 65002
+       neighbor 172.31.13.2 remote-as 65003
+       redistribute ospf 1 match internal external 1 external 2 route-map BLOCK-BGP-TAG
+      access-list 90 permit host 10.1.1.20
+      snmp-server community SnmpRoZbx2026 RO 90
+      snmp-server location Tokyo-DC
+      snmp-server contact noc@example.com
+
+  SW-TYO-A:
+    template: iosvl2-switch
+    x: -600
+    y: -100
+    config: |
+      hostname SW-TYO-A
+      spanning-tree mode rapid-pvst
+      spanning-tree vlan 1 priority 4096
+      interface GigabitEthernet0/0
+       switchport mode access
+       no shutdown
+      interface GigabitEthernet0/1
+       switchport mode access
+       no shutdown
+      interface GigabitEthernet0/2
+       switchport mode access
+       no shutdown
+      interface GigabitEthernet0/3
+       switchport mode access
+       no shutdown
+      interface Vlan1
+       ip address 10.1.1.91 255.255.255.0
+       no shutdown
+      ip route 0.0.0.0 0.0.0.0 10.1.1.1
+      access-list 90 permit host 10.1.1.20
+      snmp-server community SnmpRoZbx2026 RO 90
+
+  SW-TYO-B:
+    template: iosvl2-switch
+    x: -350
+    y: -100
+    config: |
+      hostname SW-TYO-B
+      spanning-tree mode rapid-pvst
+      interface GigabitEthernet0/0
+       switchport mode access
+       no shutdown
+      interface GigabitEthernet0/1
+       switchport mode access
+       no shutdown
+      interface GigabitEthernet0/2
+       switchport mode access
+       no shutdown
+      interface GigabitEthernet0/3
+       switchport mode access
+       no shutdown
+      interface Vlan1
+       ip address 10.1.1.92 255.255.255.0
+       no shutdown
+      ip route 0.0.0.0 0.0.0.0 10.1.1.1
+      access-list 90 permit host 10.1.1.20
+      snmp-server community SnmpRoZbx2026 RO 90
+
+  Web-TYO:
+    template: vpcs
+    x: -650
+    y: 50
+    config: |
+      ip 10.1.1.10 255.255.255.0 10.1.1.1
+      save
+
+  DB-TYO:
+    template: vpcs
+    x: -300
+    y: 50
+    config: |
+      ip 10.1.1.11 255.255.255.0 10.1.1.1
+      save
+
+  # 監視サーバー (Zabbix Appliance, QEMU)。config: によるCLI自動投入は非対応のため
+  # デプロイ後にGNS3コンソールからネットワーク設定(10.1.1.20/24, GW 10.1.1.1)を
+  # 手動投入すること。導入手順は docs/zabbix-monitoring-guide.md を参照。
+  #
+  # ホストPCからZabbix Web UIに直接アクセスしたい場合(任意): adapter1をHostAccessへ
+  # 接続する構成にしている。deploy後に(1) MON-TYOをadapters:2に変更、(2) HostAccessの
+  # properties.ports_mapingでGNS3 VMの実NICへブリッジ、(3) MON-TYO側でeth1に固定IPを
+  # 設定、という3つの手動手順が必要(gns3lab未対応のため)。
+  # 詳細手順・実機で踏んだ落とし穴(QEMUノードのUDPトンネルポート不整合)は
+  # docs/zabbix-monitoring-guide.md 10章を参照。不要ならMON-TYOとHostAccess間の
+  # リンク・HostAccessノードごと削除してよい。
+  MON-TYO:
+    template: zabbix-server
+    x: -500
+    y: 50
+
+  # ホストPCからのアクセス用ブリッジ(任意)。単体では機能せず、上記MON-TYOのコメントの
+  # 手動手順(3つ)が別途必要。
+  HostAccess:
+    template: cloud
+    x: -650
+    y: -50
+
+  # ============================================================
+  # 大阪DC (OSA) - EIGRP AS 100
+  # ============================================================
+  OSA-RTR:
+    template: iosv-router
+    x: 450
+    y: -250
+    config: |
+      hostname OSA-RTR
+      interface Loopback0
+       ip address 2.2.2.2 255.255.255.255
+      interface GigabitEthernet0/0
+       ip address 172.16.0.2 255.255.255.0
+       no shutdown
+      interface GigabitEthernet0/1
+       ip address 10.2.1.1 255.255.255.0
+       no shutdown
+      crypto isakmp policy 10
+       encryption aes 256
+       hash sha256
+       authentication pre-share
+       group 14
+      crypto isakmp key VpnTyoOsa2026 address 172.16.0.1
+      crypto isakmp key VpnOsaNgy2026 address 172.16.0.3
+      crypto ipsec transform-set TS esp-aes 256 esp-sha256-hmac
+       mode transport
+      crypto ipsec profile GRE-PROTECT
+       set transform-set TS
+      interface Tunnel12
+       ip address 172.31.12.2 255.255.255.252
+       tunnel source GigabitEthernet0/0
+       tunnel destination 172.16.0.1
+       tunnel protection ipsec profile GRE-PROTECT
+       no shutdown
+      interface Tunnel23
+       ip address 172.31.23.1 255.255.255.252
+       tunnel source GigabitEthernet0/0
+       tunnel destination 172.16.0.3
+       tunnel protection ipsec profile GRE-PROTECT
+       no shutdown
+      route-map TAG-FROM-BGP permit 10
+       set tag 100
+      route-map BLOCK-BGP-TAG deny 10
+       match tag 100
+      route-map BLOCK-BGP-TAG permit 20
+      router eigrp 100
+       network 2.2.2.2 0.0.0.0
+       network 10.2.1.0 0.0.0.255
+       redistribute bgp 65002 metric 100000 100 255 1 1500 route-map TAG-FROM-BGP
+      router bgp 65002
+       bgp router-id 2.2.2.2
+       bgp log-neighbor-changes
+       neighbor 172.31.12.1 remote-as 65001
+       neighbor 172.31.23.2 remote-as 65003
+       redistribute eigrp 100 route-map BLOCK-BGP-TAG
+      access-list 90 permit host 10.1.1.20
+      snmp-server community SnmpRoZbx2026 RO 90
+      snmp-server location Osaka-DC
+      snmp-server contact noc@example.com
+
+  SW-OSA-A:
+    template: iosvl2-switch
+    x: 300
+    y: -100
+    config: |
+      hostname SW-OSA-A
+      spanning-tree mode rapid-pvst
+      spanning-tree vlan 1 priority 4096
+      interface GigabitEthernet0/0
+       switchport mode access
+       no shutdown
+      interface GigabitEthernet0/1
+       switchport mode access
+       no shutdown
+      interface GigabitEthernet0/2
+       switchport mode access
+       no shutdown
+      interface GigabitEthernet0/3
+       switchport mode access
+       no shutdown
+      interface Vlan1
+       ip address 10.2.1.91 255.255.255.0
+       no shutdown
+      ip route 0.0.0.0 0.0.0.0 10.2.1.1
+      access-list 90 permit host 10.1.1.20
+      snmp-server community SnmpRoZbx2026 RO 90
+
+  SW-OSA-B:
+    template: iosvl2-switch
+    x: 550
+    y: -100
+    config: |
+      hostname SW-OSA-B
+      spanning-tree mode rapid-pvst
+      interface GigabitEthernet0/0
+       switchport mode access
+       no shutdown
+      interface GigabitEthernet0/1
+       switchport mode access
+       no shutdown
+      interface GigabitEthernet0/2
+       switchport mode access
+       no shutdown
+      interface Vlan1
+       ip address 10.2.1.92 255.255.255.0
+       no shutdown
+      ip route 0.0.0.0 0.0.0.0 10.2.1.1
+      access-list 90 permit host 10.1.1.20
+      snmp-server community SnmpRoZbx2026 RO 90
+
+  Web-OSA:
+    template: vpcs
+    x: 250
+    y: 50
+    config: |
+      ip 10.2.1.10 255.255.255.0 10.2.1.1
+      save
+
+  DB-OSA:
+    template: vpcs
+    x: 600
+    y: 50
+    config: |
+      ip 10.2.1.11 255.255.255.0 10.2.1.1
+      save
+
+  # ============================================================
+  # 名古屋DC (NGY) - OSPF area 0 (東京とは独立プロセス) + レガシーセグメント(static)
+  # ============================================================
+  NGY-RTR:
+    template: iosv-router
+    x: 0
+    y: 350
+    config: |
+      hostname NGY-RTR
+      interface Loopback0
+       ip address 3.3.3.3 255.255.255.255
+      interface GigabitEthernet0/0
+       ip address 172.16.0.3 255.255.255.0
+       no shutdown
+      interface GigabitEthernet0/1
+       ip address 10.3.1.1 255.255.255.0
+       no shutdown
+      interface GigabitEthernet0/2
+       ip address 10.3.9.1 255.255.255.252
+       no shutdown
+      ip route 10.3.10.0 255.255.255.0 10.3.9.2
+      crypto isakmp policy 10
+       encryption aes 256
+       hash sha256
+       authentication pre-share
+       group 14
+      crypto isakmp key VpnTyoNgy2026 address 172.16.0.1
+      crypto isakmp key VpnOsaNgy2026 address 172.16.0.2
+      crypto ipsec transform-set TS esp-aes 256 esp-sha256-hmac
+       mode transport
+      crypto ipsec profile GRE-PROTECT
+       set transform-set TS
+      interface Tunnel13
+       ip address 172.31.13.2 255.255.255.252
+       tunnel source GigabitEthernet0/0
+       tunnel destination 172.16.0.1
+       tunnel protection ipsec profile GRE-PROTECT
+       no shutdown
+      interface Tunnel23
+       ip address 172.31.23.2 255.255.255.252
+       tunnel source GigabitEthernet0/0
+       tunnel destination 172.16.0.2
+       tunnel protection ipsec profile GRE-PROTECT
+       no shutdown
+      route-map TAG-FROM-BGP permit 10
+       set tag 100
+      route-map BLOCK-BGP-TAG deny 10
+       match tag 100
+      route-map BLOCK-BGP-TAG permit 20
+      router ospf 1
+       router-id 3.3.3.3
+       network 3.3.3.3 0.0.0.0 area 0
+       network 10.3.1.0 0.0.0.255 area 0
+       redistribute static subnets
+       redistribute bgp 65003 subnets route-map TAG-FROM-BGP
+      router bgp 65003
+       bgp router-id 3.3.3.3
+       bgp log-neighbor-changes
+       neighbor 172.31.13.1 remote-as 65001
+       neighbor 172.31.23.1 remote-as 65002
+       redistribute ospf 1 match internal external 1 external 2 route-map BLOCK-BGP-TAG
+       redistribute static
+      access-list 90 permit host 10.1.1.20
+      snmp-server community SnmpRoZbx2026 RO 90
+      snmp-server location Nagoya-DC
+      snmp-server contact noc@example.com
+
+  SW-NGY-A:
+    template: iosvl2-switch
+    x: -150
+    y: 500
+    config: |
+      hostname SW-NGY-A
+      spanning-tree mode rapid-pvst
+      spanning-tree vlan 1 priority 4096
+      interface GigabitEthernet0/0
+       switchport mode access
+       no shutdown
+      interface GigabitEthernet0/1
+       switchport mode access
+       no shutdown
+      interface GigabitEthernet0/2
+       switchport mode access
+       no shutdown
+      interface GigabitEthernet0/3
+       switchport mode access
+       no shutdown
+      interface Vlan1
+       ip address 10.3.1.91 255.255.255.0
+       no shutdown
+      ip route 0.0.0.0 0.0.0.0 10.3.1.1
+      access-list 90 permit host 10.1.1.20
+      snmp-server community SnmpRoZbx2026 RO 90
+
+  SW-NGY-B:
+    template: iosvl2-switch
+    x: 100
+    y: 500
+    config: |
+      hostname SW-NGY-B
+      spanning-tree mode rapid-pvst
+      interface GigabitEthernet0/0
+       switchport mode access
+       no shutdown
+      interface GigabitEthernet0/1
+       switchport mode access
+       no shutdown
+      interface GigabitEthernet0/2
+       switchport mode access
+       no shutdown
+      interface Vlan1
+       ip address 10.3.1.92 255.255.255.0
+       no shutdown
+      ip route 0.0.0.0 0.0.0.0 10.3.1.1
+      access-list 90 permit host 10.1.1.20
+      snmp-server community SnmpRoZbx2026 RO 90
+
+  Web-NGY:
+    template: vpcs
+    x: -200
+    y: 650
+    config: |
+      ip 10.3.1.10 255.255.255.0 10.3.1.1
+      save
+
+  DB-NGY:
+    template: vpcs
+    x: 150
+    y: 650
+    config: |
+      ip 10.3.1.11 255.255.255.0 10.3.1.1
+      save
+
+  # 名古屋DC レガシーセグメント(OSPFに含めずstatic routeのみで到達性確保)
+  ACCESS-RT-NGY:
+    template: iosv-router
+    x: 350
+    y: 350
+    config: |
+      hostname ACCESS-RT-NGY
+      interface GigabitEthernet0/0
+       ip address 10.3.9.2 255.255.255.252
+       no shutdown
+      interface GigabitEthernet0/1
+       ip address 10.3.10.1 255.255.255.0
+       no shutdown
+      ip route 0.0.0.0 0.0.0.0 10.3.9.1
+      access-list 90 permit host 10.1.1.20
+      snmp-server community SnmpRoZbx2026 RO 90
+      snmp-server location Nagoya-DC-Legacy
+
+  Legacy-NGY:
+    template: vpcs
+    x: 350
+    y: 500
+    config: |
+      ip 10.3.10.10 255.255.255.0 10.3.10.1
+      save
+
+links:
+  # WAN (IPsec対向、IOSv: adapter番号=Gi0/番号、port番号は常に0)
+  - [TYO-RTR:0/0, WAN_Core:0/0]
+  - [OSA-RTR:0/0, WAN_Core:0/1]
+  - [NGY-RTR:0/0, WAN_Core:0/2]
+
+  # 東京DC アクセス層 (SW-TYO-A <-2本リンク-> SW-TYO-B のループ、STPで1本ブロック)
+  - [TYO-RTR:1/0, SW-TYO-A:0/0]
+  - [SW-TYO-A:1/0, SW-TYO-B:0/0]
+  - [SW-TYO-A:2/0, SW-TYO-B:1/0]
+  - [SW-TYO-A:3/0, Web-TYO:0/0]
+  - [SW-TYO-B:2/0, DB-TYO:0/0]
+  - [SW-TYO-B:3/0, MON-TYO:0/0]
+  - [MON-TYO:1/0, HostAccess:0/0]
+
+  # 大阪DC アクセス層
+  - [OSA-RTR:1/0, SW-OSA-A:0/0]
+  - [SW-OSA-A:1/0, SW-OSA-B:0/0]
+  - [SW-OSA-A:2/0, SW-OSA-B:1/0]
+  - [SW-OSA-A:3/0, Web-OSA:0/0]
+  - [SW-OSA-B:2/0, DB-OSA:0/0]
+
+  # 名古屋DC アクセス層 + レガシーセグメント
+  - [NGY-RTR:1/0, SW-NGY-A:0/0]
+  - [SW-NGY-A:1/0, SW-NGY-B:0/0]
+  - [SW-NGY-A:2/0, SW-NGY-B:1/0]
+  - [SW-NGY-A:3/0, Web-NGY:0/0]
+  - [SW-NGY-B:2/0, DB-NGY:0/0]
+  - [NGY-RTR:2/0, ACCESS-RT-NGY:0/0]
+  - [ACCESS-RT-NGY:1/0, Legacy-NGY:0/0]
+
+# notes: はGNS3のキャンバス上にテキスト注釈(drawing)として配置される(deploy時のみ反映)。
+notes:
+  - x: -900
+    y: -450
+    text: |
+      中規模データセンター3拠点間接続トポロジー
+      three_site_dc_interconnect_lab
+
+      WAN: IPsec保護GREトンネル フルメッシュ(3本) + eBGP
+        TYO=AS65001 / OSA=AS65002 / NGY=AS65003
+      拠点内IGP: TYO=OSPF area0 / OSA=EIGRP AS100 / NGY=OSPF area0(別プロセス)
+      境界RTでIGP<->BGPを相互再配布(route-mapのtag 100でループ防止)
+      NGYレガシーセグメントはstatic route + redistribute staticでOSPFへ
+      各拠点アクセス層はL2スイッチ2台の冗長ループをSTP(Rapid PVST+)で保護
+      監視: MON-TYO(Zabbix)が全RTR/全スイッチをSNMP v2cでポーリング
+
+  - x: -650
+    y: -280
+    text: |
+      TYO-RTR
+      Lo0: 1.1.1.1 / AS 65001
+      Gi0/0(WAN): 172.16.0.1
+      Tunnel12->OSA: 172.31.12.1/30
+      Tunnel13->NGY: 172.31.13.1/30
+      内部IGP: OSPF area0
+
+  - x: 470
+    y: -280
+    text: |
+      OSA-RTR
+      Lo0: 2.2.2.2 / AS 65002
+      Gi0/0(WAN): 172.16.0.2
+      Tunnel12->TYO: 172.31.12.2/30
+      Tunnel23->NGY: 172.31.23.1/30
+      内部IGP: EIGRP AS100
+
+  - x: 0
+    y: 200
+    text: |
+      NGY-RTR
+      Lo0: 3.3.3.3 / AS 65003
+      Gi0/0(WAN): 172.16.0.3
+      Tunnel13->TYO: 172.31.13.2/30
+      Tunnel23->OSA: 172.31.23.2/30
+      内部IGP: OSPF area0(TYOとは別プロセス)
+      Gi0/2: レガシーセグメントへのstatic route
+
+  - x: 20
+    y: -150
+    text: |
+      WAN_Core
+      172.16.0.0/24
+      (拠点間IPsec対向用の共有セグメント)
+
+  - x: -550
+    y: 130
+    text: |
+      MON-TYO (Zabbix Appliance)
+      eth0: 10.1.1.20/24, GW 10.1.1.1
+      SNMP v2c RO (community: SnmpRoZbx2026, ACL 90)で
+      全RTR(Lo0)・全スイッチSVI(Vlan1)をポーリング
+      config自動投入は非対応。手順は
+      docs/zabbix-monitoring-guide.md 参照
+      eth1(adapter1, 任意): HostAccess経由でホストPCから
+      Web UIに直接アクセスする場合のみ使用。詳細は
+      docs/zabbix-monitoring-guide.md 10章参照
+
+  - x: -750
+    y: -50
+    text: |
+      HostAccess (Cloudノード, 任意)
+      GNS3 VMの実NICへブリッジし、ホストPCから
+      MON-TYOのeth1(例: 192.168.80.200/24)へ直接
+      アクセスできるようにする。properties.ports_mapping
+      は環境依存のため手動設定が必要(docs/zabbix-
+      monitoring-guide.md 10章)。不要ならノードごと削除可
