@@ -19,3 +19,5 @@ templates:
   iosv-router: "Cisco IOSv 15.9(3)M12"
   # QEMU系ファイアウォール (config自動投入は非対応・GNS3コンソールから手動投入)
   asav-firewall: "Cisco ASAv 9.24.1 CML"
+  # QEMU系Juniper Junosルーター (config自動投入は非対応・GNS3コンソールから手動投入)
+  junos-router: "Juniper vSRX"
