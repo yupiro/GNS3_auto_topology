@@ -1,0 +1,284 @@
+# Junos CCC (Circuit Cross-Connect) でL2リングの一区間を延伸する検証ラボ
+#
+# 構成 (物理):
+#
+#            SW3 (STPルート)
+#           /    \
+#        SW1      SW2
+#         |        |
+#        PE1 ==== PE2        (==== は MPLS/LDP コア(主経路)。CCC疑似回線がこの上を通る)
+#          \      /
+#           \    /
+#             P1             (PE1-P1-PE2 は MPLS コアの冗長経路。OSPF metric 100 で平常時は不使用)
+#
+#   リング: SW1 - SW3 - SW2 - [PE2 =CCC= PE1] - SW1
+#   物理構成図・論理構成図: docs/junos-ccc-ring-design.md
+#
+#   PE1/PE2 : Junos (vJunos-router)。スイッチ側ポート ge-0/0/0 を
+#             `encapsulation ethernet-ccc` + `family ccc` のL2透過ポートとし、
+#             `protocols l2circuit` で対向PEへ疑似回線(virtual-circuit-id 100)を張る。
+#             ポート単位のCCCなので、VLANタグ付きフレームもBPDUもそのまま透過する。
+#   SW1/SW2/SW3 : Cisco IOU L2 (テンプレート Cisco_L2SW)。全リング区間をdot1qトランク(VLAN10)で接続し、
+#             rapid-pvst でループを防ぐ。SW1-SW2間はスイッチから見ると
+#             「PE1/PE2を挟んだ1本のケーブル」に見え、3台のスイッチで三角リングが成立する。
+#
+# STP設計 (VLAN10):
+#   SW3 priority 4096 (ルート), SW1 priority 8192, SW2 デフォルト(32768)
+#   → SW1-SW2間(CCC区間)ではSW1側がdesignated、SW2のEthernet0/0(PE2向け)がブロッキングになる。
+#
+# vJunos-router はQEMU系ノードのため `gns3lab deploy` のCLI自動投入は非対応(スキップ警告が出る)。
+# GNS3のコンソールから PE1/PE2 の config: を手動投入すること。
+# Cisco_L2SW (IOU) は自動投入対象(dynamips/iou)。Junosは `configure` に入ってから
+# `set ...` を貼り付け、最後の `commit` まで実行する(config: に commit まで含めている)。
+# Junosは root-authentication が無いと最初の commit が失敗するため、config: に含めている
+# (検証用パスワード: root / lab とも Juniper123)。
+# 階層形式の初期コンフィグ(load merge terminal 用)は examples/configs/junos_ccc_ring/ にある。
+#
+# --- インターフェース/アダプタ対応 ---
+#   vJunos-router : adapter0 = fxp0 (管理用、未使用), adapter1 = ge-0/0/0, adapter2 = ge-0/0/1, adapter3 = ge-0/0/2
+#   IOU L2        : adapter A / port P = EthernetA/P (links: の "1/0" は Ethernet1/0)
+#                   リング用ポートは Ethernet1/0、PE向けポートは Ethernet0/0 を使う
+#   実際の対応は `gns3lab templates` の ports 列で確認し、必要なら links: を読み替えること。
+#
+# --- アドレス計画 ---
+#   PE1-PE2 コア : 10.0.12.0/30 (PE1=.1, PE2=.2)  OSPF metric 10  (主経路)
+#   PE1-P1       : 10.0.13.0/30 (PE1=.1, P1=.2)   OSPF metric 100 (冗長経路)
+#   PE2-P1       : 10.0.23.0/30 (PE2=.1, P1=.2)   OSPF metric 100 (冗長経路)
+#   Loopback lo0 : PE1=1.1.1.1/32, PE2=2.2.2.2/32, P1=3.3.3.3/32 (router-id / LDP / l2circuit neighbor)
+#   コア全リンクで BFD (1000ms x 3) を有効にし、OSPF の障害検知を約3秒に短縮する。
+#   VLAN10 (リング上のユーザーVLAN、SVIで疎通確認):
+#     SW1=192.168.10.1, SW2=192.168.10.2, SW3=192.168.10.3 (/24)
+#   l2circuit virtual-circuit-id: 100
+#   MTU: CCCポート 1600 (dot1qタグ込みのフレームを通すため), コア 9192 (MPLSラベル分の余裕)
+#
+# --- 検証手順の例 (デプロイ + 手動config投入後) ---
+#   1. PE1/PE2: show ldp session              → Operational
+#   2. PE1/PE2: show l2circuit connections    → neighbor 1.1.1.1/2.2.2.2 が Up
+#   3. SW1: show cdp neighbors                → Et0/0の先にSW2が見える(CCCがL2完全透過である証跡)
+#   4. SW2: show spanning-tree vlan 10        → Et0/0 (CCC区間) が BLK/Altn、ルートはSW3
+#   5. SW1から ping 192.168.10.2 / 192.168.10.3 が通る
+#   6. 障害試験: SW2 で interface Ethernet1/0 を shutdown (SW2-SW3間を切断)
+#      → SW2のEthernet0/0がFWDに遷移し、SW2-SW3間の通信がCCC区間(PE2→PE1→SW1→SW3)経由で復旧する
+#      → SW3から ping 192.168.10.2 が数秒の断の後に復旧することを確認
+#   7. 逆方向の障害試験: PE1で `deactivate protocols l2circuit` + commit
+#      → 疑似回線Downでリングが開くが、SW1-SW3-SW2経由で通信は継続する
+#   8. コア冗長化の確認: PE1/PE2/P1 で show ospf neighbor / show bfd session → 各2ネイバー Full / Up
+#      PE1: show route table inet.3 → 2.2.2.2 が ge-0/0/1 (直結) 経由
+#   9. コア主経路断の試験: (6 の状態で) PE1-PE2 間リンクを GNS3 で suspend
+#      → 約3秒で 2.2.2.2 が ge-0/0/2 (P1経由) に切り替わり、l2circuit は Up のまま
+
+name: junos_ccc_ring_lab
+
+nodes:
+  SW3:
+    template: switch
+    x: 0
+    y: -250
+    config: |
+      hostname SW3
+      vlan 10
+      spanning-tree mode rapid-pvst
+      spanning-tree vlan 10 priority 4096
+      interface Ethernet0/0
+       switchport trunk encapsulation dot1q
+       switchport mode trunk
+       switchport trunk allowed vlan 10
+       no shutdown
+      interface Ethernet1/0
+       switchport trunk encapsulation dot1q
+       switchport mode trunk
+       switchport trunk allowed vlan 10
+       no shutdown
+      interface Vlan10
+       ip address 192.168.10.3 255.255.255.0
+       no shutdown
+
+  SW1:
+    template: switch
+    x: -250
+    y: -50
+    config: |
+      hostname SW1
+      vlan 10
+      spanning-tree mode rapid-pvst
+      spanning-tree vlan 10 priority 8192
+      interface Ethernet0/0
+       description to-PE1-ge-0/0/0 (CCC)
+       switchport trunk encapsulation dot1q
+       switchport mode trunk
+       switchport trunk allowed vlan 10
+       no shutdown
+      interface Ethernet1/0
+       description to-SW3
+       switchport trunk encapsulation dot1q
+       switchport mode trunk
+       switchport trunk allowed vlan 10
+       no shutdown
+      interface Vlan10
+       ip address 192.168.10.1 255.255.255.0
+       no shutdown
+
+  SW2:
+    template: switch
+    x: 250
+    y: -50
+    config: |
+      hostname SW2
+      vlan 10
+      spanning-tree mode rapid-pvst
+      interface Ethernet0/0
+       description to-PE2-ge-0/0/0 (CCC)
+       switchport trunk encapsulation dot1q
+       switchport mode trunk
+       switchport trunk allowed vlan 10
+       no shutdown
+      interface Ethernet1/0
+       description to-SW3
+       switchport trunk encapsulation dot1q
+       switchport mode trunk
+       switchport trunk allowed vlan 10
+       no shutdown
+      interface Vlan10
+       ip address 192.168.10.2 255.255.255.0
+       no shutdown
+
+  PE1:
+    template: junos-router
+    x: -150
+    y: 150
+    config: |
+      set system host-name PE1
+      delete chassis auto-image-upgrade
+      set system root-authentication encrypted-password "$6$gns3labJnpr$/25G8TVsCjgPQtYlm2rXP5drDUTsbC9IxFkO9ikj6ue1mV9NFCnPKQT.KkRwoZMx8EaP8dJzahaVB.cxwkTMU1"
+      set system login user lab class super-user
+      set system login user lab authentication encrypted-password "$6$gns3labJnpr$/25G8TVsCjgPQtYlm2rXP5drDUTsbC9IxFkO9ikj6ue1mV9NFCnPKQT.KkRwoZMx8EaP8dJzahaVB.cxwkTMU1"
+      set interfaces ge-0/0/0 description to-SW1-Ethernet0/0
+      set interfaces ge-0/0/0 mtu 1600
+      set interfaces ge-0/0/0 encapsulation ethernet-ccc
+      set interfaces ge-0/0/0 unit 0 family ccc
+      set interfaces ge-0/0/1 description to-PE2-ge-0/0/1
+      set interfaces ge-0/0/1 mtu 9192
+      set interfaces ge-0/0/1 unit 0 family inet address 10.0.12.1/30
+      set interfaces ge-0/0/1 unit 0 family mpls
+      set interfaces lo0 unit 0 family inet address 1.1.1.1/32
+      set routing-options router-id 1.1.1.1
+      set interfaces ge-0/0/2 description to-P1-ge-0/0/0
+      set interfaces ge-0/0/2 mtu 9192
+      set interfaces ge-0/0/2 unit 0 family inet address 10.0.13.1/30
+      set interfaces ge-0/0/2 unit 0 family mpls
+      set protocols ospf area 0.0.0.0 interface ge-0/0/1.0 interface-type p2p
+      set protocols ospf area 0.0.0.0 interface ge-0/0/1.0 metric 10
+      set protocols ospf area 0.0.0.0 interface ge-0/0/1.0 bfd-liveness-detection minimum-interval 1000
+      set protocols ospf area 0.0.0.0 interface ge-0/0/1.0 bfd-liveness-detection multiplier 3
+      set protocols ospf area 0.0.0.0 interface ge-0/0/2.0 interface-type p2p
+      set protocols ospf area 0.0.0.0 interface ge-0/0/2.0 metric 100
+      set protocols ospf area 0.0.0.0 interface ge-0/0/2.0 bfd-liveness-detection minimum-interval 1000
+      set protocols ospf area 0.0.0.0 interface ge-0/0/2.0 bfd-liveness-detection multiplier 3
+      set protocols ospf area 0.0.0.0 interface lo0.0 passive
+      set protocols mpls interface ge-0/0/1.0
+      set protocols mpls interface ge-0/0/2.0
+      set protocols ldp interface ge-0/0/1.0
+      set protocols ldp interface ge-0/0/2.0
+      set protocols ldp interface lo0.0
+      set protocols l2circuit neighbor 2.2.2.2 interface ge-0/0/0.0 virtual-circuit-id 100
+      commit
+
+  PE2:
+    template: junos-router
+    x: 150
+    y: 150
+    config: |
+      set system host-name PE2
+      delete chassis auto-image-upgrade
+      set system root-authentication encrypted-password "$6$gns3labJnpr$/25G8TVsCjgPQtYlm2rXP5drDUTsbC9IxFkO9ikj6ue1mV9NFCnPKQT.KkRwoZMx8EaP8dJzahaVB.cxwkTMU1"
+      set system login user lab class super-user
+      set system login user lab authentication encrypted-password "$6$gns3labJnpr$/25G8TVsCjgPQtYlm2rXP5drDUTsbC9IxFkO9ikj6ue1mV9NFCnPKQT.KkRwoZMx8EaP8dJzahaVB.cxwkTMU1"
+      set interfaces ge-0/0/0 description to-SW2-Ethernet0/0
+      set interfaces ge-0/0/0 mtu 1600
+      set interfaces ge-0/0/0 encapsulation ethernet-ccc
+      set interfaces ge-0/0/0 unit 0 family ccc
+      set interfaces ge-0/0/1 description to-PE1-ge-0/0/1
+      set interfaces ge-0/0/1 mtu 9192
+      set interfaces ge-0/0/1 unit 0 family inet address 10.0.12.2/30
+      set interfaces ge-0/0/1 unit 0 family mpls
+      set interfaces lo0 unit 0 family inet address 2.2.2.2/32
+      set routing-options router-id 2.2.2.2
+      set interfaces ge-0/0/2 description to-P1-ge-0/0/1
+      set interfaces ge-0/0/2 mtu 9192
+      set interfaces ge-0/0/2 unit 0 family inet address 10.0.23.1/30
+      set interfaces ge-0/0/2 unit 0 family mpls
+      set protocols ospf area 0.0.0.0 interface ge-0/0/1.0 interface-type p2p
+      set protocols ospf area 0.0.0.0 interface ge-0/0/1.0 metric 10
+      set protocols ospf area 0.0.0.0 interface ge-0/0/1.0 bfd-liveness-detection minimum-interval 1000
+      set protocols ospf area 0.0.0.0 interface ge-0/0/1.0 bfd-liveness-detection multiplier 3
+      set protocols ospf area 0.0.0.0 interface ge-0/0/2.0 interface-type p2p
+      set protocols ospf area 0.0.0.0 interface ge-0/0/2.0 metric 100
+      set protocols ospf area 0.0.0.0 interface ge-0/0/2.0 bfd-liveness-detection minimum-interval 1000
+      set protocols ospf area 0.0.0.0 interface ge-0/0/2.0 bfd-liveness-detection multiplier 3
+      set protocols ospf area 0.0.0.0 interface lo0.0 passive
+      set protocols mpls interface ge-0/0/1.0
+      set protocols mpls interface ge-0/0/2.0
+      set protocols ldp interface ge-0/0/1.0
+      set protocols ldp interface ge-0/0/2.0
+      set protocols ldp interface lo0.0
+      set protocols l2circuit neighbor 1.1.1.1 interface ge-0/0/0.0 virtual-circuit-id 100
+      commit
+
+  P1:
+    template: junos-router
+    x: 0
+    y: 330
+    config: |
+      set system host-name P1
+      delete chassis auto-image-upgrade
+      set system root-authentication encrypted-password "$6$gns3labJnpr$/25G8TVsCjgPQtYlm2rXP5drDUTsbC9IxFkO9ikj6ue1mV9NFCnPKQT.KkRwoZMx8EaP8dJzahaVB.cxwkTMU1"
+      set system login user lab class super-user
+      set system login user lab authentication encrypted-password "$6$gns3labJnpr$/25G8TVsCjgPQtYlm2rXP5drDUTsbC9IxFkO9ikj6ue1mV9NFCnPKQT.KkRwoZMx8EaP8dJzahaVB.cxwkTMU1"
+      set interfaces ge-0/0/0 description to-PE1-ge-0/0/2
+      set interfaces ge-0/0/0 mtu 9192
+      set interfaces ge-0/0/0 unit 0 family inet address 10.0.13.2/30
+      set interfaces ge-0/0/0 unit 0 family mpls
+      set interfaces ge-0/0/1 description to-PE2-ge-0/0/2
+      set interfaces ge-0/0/1 mtu 9192
+      set interfaces ge-0/0/1 unit 0 family inet address 10.0.23.2/30
+      set interfaces ge-0/0/1 unit 0 family mpls
+      set interfaces lo0 unit 0 family inet address 3.3.3.3/32
+      set routing-options router-id 3.3.3.3
+      set protocols ospf area 0.0.0.0 interface ge-0/0/0.0 interface-type p2p
+      set protocols ospf area 0.0.0.0 interface ge-0/0/0.0 metric 100
+      set protocols ospf area 0.0.0.0 interface ge-0/0/0.0 bfd-liveness-detection minimum-interval 1000
+      set protocols ospf area 0.0.0.0 interface ge-0/0/0.0 bfd-liveness-detection multiplier 3
+      set protocols ospf area 0.0.0.0 interface ge-0/0/1.0 interface-type p2p
+      set protocols ospf area 0.0.0.0 interface ge-0/0/1.0 metric 100
+      set protocols ospf area 0.0.0.0 interface ge-0/0/1.0 bfd-liveness-detection minimum-interval 1000
+      set protocols ospf area 0.0.0.0 interface ge-0/0/1.0 bfd-liveness-detection multiplier 3
+      set protocols ospf area 0.0.0.0 interface lo0.0 passive
+      set protocols mpls interface ge-0/0/0.0
+      set protocols mpls interface ge-0/0/1.0
+      set protocols ldp interface ge-0/0/0.0
+      set protocols ldp interface ge-0/0/1.0
+      set protocols ldp interface lo0.0
+      commit
+
+links:
+  # スイッチリング区間
+  - [SW1:1/0, SW3:0/0]
+  - [SW3:1/0, SW2:1/0]
+  # CCC区間 (SW1 - PE1 =疑似回線= PE2 - SW2)
+  - [SW1:0/0, PE1:1/0]
+  - [PE1:2/0, PE2:2/0]
+  - [PE2:1/0, SW2:0/0]
+  # MPLSコア冗長経路 (PE1 - P1 - PE2)
+  - [PE1:3/0, P1:1/0]
+  - [P1:2/0, PE2:3/0]
+
+notes:
+  - x: -550
+    y: -300
+    text: |
+      Junos CCCリング: junos_ccc_ring_lab
+      リング: SW1-SW3-SW2-[PE2=CCC=PE1]-SW1
+      PE1-PE2: OSPF+LDP, l2circuit vc-id 100
+      冗長経路: PE1-P1-PE2 (OSPF metric 100)
+      VLAN10: 192.168.10.0/24 (SW1=.1 SW2=.2 SW3=.3)
+      STP root=SW3, 平常時 SW2 Ethernet0/0 がブロック

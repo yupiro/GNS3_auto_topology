@@ -182,6 +182,14 @@ templates:
   全拠点のRTR/L2スイッチをSNMP v2cでポーリングする(監視サーバーの組み込み例)
   - 設計書: [基本設計書](docs/three-site-dc-interconnect-design.md)
   - 監視サーバー導入手順: [zabbix-monitoring-guide.md](docs/zabbix-monitoring-guide.md)
+- `examples/junos_ccc_ring_topology.yml`: Junos(vJunos-router)×3 + IOU L2スイッチ×3 のリング構成。
+  PE1-PE2間をMPLS/LDP上のCCC(ethernet-ccc + l2circuit)疑似回線で結び、SW1-SW3-SW2の
+  リングを閉じる。Rapid PVST+のブロッキングポートがCCC区間に乗ることや、スイッチ間リンク
+  障害時にCCC経由へ迂回することを確認できる。MPLSコアは PE1-PE2 直結に加えて P1 経由の
+  冗長経路(OSPF metric + BFD)を持ち、直結断でも疑似回線は Up のまま P1 経由に切り替わる
+  (JunosはQEMU系のためconfigは手動投入、IOUは自動投入)
+  - 構成図: [物理構成図・論理構成図](docs/junos-ccc-ring-design.md)
+  - 検証報告: [junos-ccc-ring-verification-report.md](docs/junos-ccc-ring-verification-report.md)（GNS3実機検証済み）
 
 ### 2b. ノードに初期設定を持たせる（config自動投入）
 

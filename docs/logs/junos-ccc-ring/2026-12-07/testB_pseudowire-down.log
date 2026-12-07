@@ -1,0 +1,277 @@
+試験B: CCC疑似回線断 (PE1 deactivate protocols l2circuit)  実施日 2026-12-07
+
+==============================================================================
+[17:56:03] ### B-1 事前状態
+==============================================================================
+
+--- [17:56:04] PE2: show l2circuit connections | no-more
+show l2circuit connections | no-more
+
+root@PE2> show l2circuit connections | no-more 
+Layer-2 Circuit Connections:
+
+Legend for connection status (St)   
+EI -- encapsulation invalid      NP -- interface h/w not present   
+MM -- mtu mismatch               Dn -- down                       
+EM -- encapsulation mismatch     VC-Dn -- Virtual circuit Down    
+CM -- control-word mismatch      Up -- operational                
+VM -- vlan id mismatch           CF -- Call admission control failure
+OL -- no outgoing label          IB -- TDM incompatible bitrate 
+NC -- intf encaps not CCC/TCC    TM -- TDM misconfiguration 
+BK -- Backup Connection          ST -- Standby Connection
+CB -- rcvd cell-bundle size bad  SP -- Static Pseudowire
+LD -- local site signaled down   RS -- remote site standby
+RD -- remote site signaled down  HS -- Hot-standby Connection
+XX -- unknown
+
+Legend for interface status  
+Up -- operational            
+Dn -- down                   
+Neighbor: 1.1.1.1 
+    Interface                 Type  St     Time last up          # Up trans
+    ge-0/0/0.0(vc 100)        rmt   Up     Dec  7 08:52:33 2026           1
+      Remote PE: 1.1.1.1, Negotiated control-word: Yes (Null)
+      Incoming label: 299776, Outgoing label: 299808
+      Negotiated PW status TLV: No
+      Local interface: ge-0/0/0.0, Status: Up, Encapsulation: ETHERNET
+      Flow Label Transmit: No, Flow Label Receive: No
+
+root@PE2>
+
+--- [17:56:04] SW2: show spanning-tree vlan 10 | begin Interface
+show spanning-tree vlan 10 | begin Interface
+Interface           Role Sts Cost      Prio.Nbr Type
+------------------- ---- --- --------- -------- --------------------------------
+Et0/0               Altn BLK 100       128.1    Shr 
+Et1/0               Root FWD 100       128.5    Shr 
+
+
+SW2#
+SW2#
+
+==============================================================================
+[17:56:04] ### B-2 SW1→SW2(192.168.10.2) 連続ping開始 (60秒) / 10秒後に疑似回線断
+==============================================================================
+
+==============================================================================
+[17:56:14] ### B-2 PE1 で deactivate protocols l2circuit → commit
+==============================================================================
+
+--- [17:56:15] PE1: configure
+root@PE1> configure 
+Entering configuration mode
+
+[edit]
+root@PE1#
+
+--- [17:56:15] PE1: deactivate protocols l2circuit
+[edit]
+root@PE1# deactivate protocols l2circuit 
+
+[edit]
+root@PE1#
+
+--- [17:56:20] PE1: commit and-quit
+[edit]
+root@PE1# commit and-quit 
+commit complete
+Exiting configuration mode
+
+root@PE1>
+
+連続ping結果: total=60 lost=0  (詳細: testB_ping_SW1-to-SW2.log)
+
+==============================================================================
+[17:57:04] ### B-3 疑似回線断中の状態
+==============================================================================
+
+--- [17:57:06] PE2: show l2circuit connections | no-more
+set cli screen-width 1024 
+Screen width set to 1024
+
+root@PE2> 
+
+root@PE2> show l2circuit connections | no-more 
+Layer-2 Circuit Connections:
+
+Legend for connection status (St)   
+EI -- encapsulation invalid      NP -- interface h/w not present   
+MM -- mtu mismatch               Dn -- down                       
+EM -- encapsulation mismatch     VC-Dn -- Virtual circuit Down    
+CM -- control-word mismatch      Up -- operational                
+VM -- vlan id mismatch           CF -- Call admission control failure
+OL -- no outgoing label          IB -- TDM incompatible bitrate 
+NC -- intf encaps not CCC/TCC    TM -- TDM misconfiguration 
+BK -- Backup Connection          ST -- Standby Connection
+CB -- rcvd cell-bundle size bad  SP -- Static Pseudowire
+LD -- local site signaled down   RS -- remote site standby
+RD -- remote site signaled down  HS -- Hot-standby Connection
+XX -- unknown
+
+Legend for interface status  
+Up -- operational            
+Dn -- down                   
+Neighbor: 1.1.1.1 
+    Interface                 Type  St     Time last up          # Up trans
+    ge-0/0/0.0(vc 100)        rmt   OL   
+
+root@PE2>
+
+--- [17:57:06] SW2: show spanning-tree vlan 10 | begin Interface
+show spanning-tree vlan 10 | begin Interface
+Interface           Role Sts Cost      Prio.Nbr Type
+------------------- ---- --- --------- -------- --------------------------------
+Et0/0               Desg FWD 100       128.1    Shr 
+Et1/0               Root FWD 100       128.5    Shr 
+
+
+SW2#
+SW2#
+
+--- [17:57:06] SW1: show spanning-tree vlan 10 | begin Interface
+show spanning-tree vlan 10 | begin Interface
+Interface           Role Sts Cost      Prio.Nbr Type
+------------------- ---- --- --------- -------- --------------------------------
+Et0/0               Desg FWD 100       128.1    Shr 
+Et1/0               Root FWD 100       128.5    Shr 
+
+
+SW1#
+SW1#
+
+--- [17:57:06] SW1: show cdp neighbors
+show cdp neighbors
+Capability Codes: R - Router, T - Trans Bridge, B - Source Route Bridge
+                  S - Switch, H - Host, I - IGMP, r - Repeater, P - Phone, 
+                  D - Remote, C - CVTA, M - Two-port Mac Relay 
+
+Device ID        Local Intrfce     Holdtme    Capability  Platform  Port ID
+SW2              Eth 0/0           128             R S I  Linux Uni Eth 0/0
+SW3              Eth 1/0           140             R S I  Linux Uni Eth 0/0
+SW1#
+SW1#
+
+==============================================================================
+[17:57:06] ### B-4 SW1→SW2 連続ping開始 (60秒) / 10秒後に復旧
+==============================================================================
+
+==============================================================================
+[17:57:16] ### B-4 PE1 で activate protocols l2circuit → commit (復旧)
+==============================================================================
+
+--- [17:57:17] PE1: configure
+root@PE1> configure 
+Entering configuration mode
+
+[edit]
+root@PE1#
+
+--- [17:57:17] PE1: activate protocols l2circuit
+activate protocols l2circuit
+
+[edit]
+root@PE1# activate protocols l2circuit 
+
+[edit]
+root@PE1#
+
+--- [17:57:20] PE1: commit and-quit
+[edit]
+root@PE1# commit and-quit 
+commit complete
+Exiting configuration mode
+
+root@PE1>
+
+連続ping結果: total=60 lost=0  (詳細: testB_ping_SW1-to-SW2_restore.log)
+
+==============================================================================
+[17:58:17] ### B-5 復旧後の状態
+==============================================================================
+
+--- [17:58:18] PE1: show l2circuit connections | no-more
+root@PE1> show l2circuit connections | no-more 
+Layer-2 Circuit Connections:
+
+Legend for connection status (St)   
+EI -- encapsulation invalid      NP -- interface h/w not present   
+MM -- mtu mismatch               Dn -- down                       
+EM -- encapsulation mismatch     VC-Dn -- Virtual circuit Down    
+CM -- control-word mismatch      Up -- operational                
+VM -- vlan id mismatch           CF -- Call admission control failure
+OL -- no outgoing label          IB -- TDM incompatible bitrate 
+NC -- intf encaps not CCC/TCC    TM -- TDM misconfiguration 
+BK -- Backup Connection          ST -- Standby Connection
+CB -- rcvd cell-bundle size bad  SP -- Static Pseudowire
+LD -- local site signaled down   RS -- remote site standby
+RD -- remote site signaled down  HS -- Hot-standby Connection
+XX -- unknown
+
+Legend for interface status  
+Up -- operational            
+Dn -- down                   
+Neighbor: 2.2.2.2 
+    Interface                 Type  St     Time last up          # Up trans
+    ge-0/0/0.0(vc 100)        rmt   Up     Dec  7 08:57:17 2026           1
+      Remote PE: 2.2.2.2, Negotiated control-word: Yes (Null)
+      Incoming label: 299824, Outgoing label: 299776
+      Negotiated PW status TLV: No
+      Local interface: ge-0/0/0.0, Status: Up, Encapsulation: ETHERNET
+      Flow Label Transmit: No, Flow Label Receive: No
+
+root@PE1>
+
+--- [17:58:19] PE2: show l2circuit connections | no-more
+root@PE2> show l2circuit connections | no-more 
+Layer-2 Circuit Connections:
+
+Legend for connection status (St)   
+EI -- encapsulation invalid      NP -- interface h/w not present   
+MM -- mtu mismatch               Dn -- down                       
+EM -- encapsulation mismatch     VC-Dn -- Virtual circuit Down    
+CM -- control-word mismatch      Up -- operational                
+VM -- vlan id mismatch           CF -- Call admission control failure
+OL -- no outgoing label          IB -- TDM incompatible bitrate 
+NC -- intf encaps not CCC/TCC    TM -- TDM misconfiguration 
+BK -- Backup Connection          ST -- Standby Connection
+CB -- rcvd cell-bundle size bad  SP -- Static Pseudowire
+LD -- local site signaled down   RS -- remote site standby
+RD -- remote site signaled down  HS -- Hot-standby Connection
+XX -- unknown
+
+Legend for interface status  
+Up -- operational            
+Dn -- down                   
+Neighbor: 1.1.1.1 
+    Interface                 Type  St     Time last up          # Up trans
+    ge-0/0/0.0(vc 100)        rmt   Up     Dec  7 08:57:17 2026           1
+      Remote PE: 1.1.1.1, Negotiated control-word: Yes (Null)
+      Incoming label: 299776, Outgoing label: 299824
+      Negotiated PW status TLV: No
+      Local interface: ge-0/0/0.0, Status: Up, Encapsulation: ETHERNET
+      Flow Label Transmit: No, Flow Label Receive: No
+
+root@PE2>
+
+--- [17:58:19] SW2: show spanning-tree vlan 10 | begin Interface
+show spanning-tree vlan 10 | begin Interface
+Interface           Role Sts Cost      Prio.Nbr Type
+------------------- ---- --- --------- -------- --------------------------------
+Et0/0               Altn BLK 100       128.1    Shr 
+Et1/0               Root FWD 100       128.5    Shr 
+
+
+SW2#
+SW2#
+
+--- [17:58:20] SW1: show cdp neighbors
+show cdp neighbors
+Capability Codes: R - Router, T - Trans Bridge, B - Source Route Bridge
+                  S - Switch, H - Host, I - IGMP, r - Repeater, P - Phone, 
+                  D - Remote, C - CVTA, M - Two-port Mac Relay 
+
+Device ID        Local Intrfce     Holdtme    Capability  Platform  Port ID
+SW2              Eth 0/0           175             R S I  Linux Uni Eth 0/0
+SW3              Eth 1/0           127             R S I  Linux Uni Eth 0/0
+SW1#
+SW1#

@@ -1,0 +1,1145 @@
+MPLSコア冗長化 (P1追加) 設定投入  実施日 2026-12-07
+投入元: examples/junos_ccc_ring_topology.yml の config:
+
+==============================================================================
+[22:07:47] ### P1 (10.13.3.65:5000)
+==============================================================================
+
+--- [22:07:47] P1: 
+root>
+
+--- [22:07:48] P1: set cli screen-width 1024
+set cli screen-width 1024
+
+root> set cli screen-width 1024 
+Screen width set to 1024
+
+root>
+
+--- [22:07:48] P1: configure
+configure
+
+root> configure 
+Entering configuration mode
+
+[edit]
+root#
+
+--- [22:07:48] P1: set system host-name P1
+[edit]
+root# set system host-name P1 
+
+[edit]
+root#
+
+--- [22:07:48] P1: delete chassis auto-image-upgrade
+[edit]
+root# delete chassis auto-image-upgrade 
+
+[edit]
+root#
+
+--- [22:07:50] P1: set system root-authentication encrypted-password "$6$gns3labJnpr$/25G8TVsCjgPQtYlm2rXP5drDUTsbC9IxFkO9ikj6ue1mV9NFCnPKQT.KkRwoZMx8EaP8dJzahaVB.cxwkTMU1"
+[edit]
+root# set system root-authentication encrypted-password "$6$gns3labJnpr$/25G8TVsCjgPQtYlm2rXP5drDUTsbC9IxFkO9ikj6ue1mV9NFCnPKQT.KkRwoZMx8EaP8dJzahaVB.cxwkTMU1" 
+
+[edit]
+root#
+
+--- [22:07:50] P1: set system login user lab class super-user
+[edit]
+root# set system login user lab class super-user 
+
+[edit]
+root#
+
+--- [22:07:51] P1: set system login user lab authentication encrypted-password "$6$gns3labJnpr$/25G8TVsCjgPQtYlm2rXP5drDUTsbC9IxFkO9ikj6ue1mV9NFCnPKQT.KkRwoZMx8EaP8dJzahaVB.cxwkTMU1"
+set system login user lab authentication encrypted-password "$6$gns3labJnpr$/25G8TVsCjgPQtYlm2rXP5drDUTsbC9IxFkO9ikj6ue1mV9NFCnPKQT.KkRwoZMx8EaP8dJzahaVB.cxwkTMU1"
+
+[edit]
+root#
+
+--- [22:07:52] P1: set interfaces ge-0/0/0 description to-PE1-ge-0/0/2
+set system login user lab authentication encrypted-password "$6$gns3labJnpr$/25G8TVsCjgPQtYlm2rXP5drDUTsbC9IxFkO9ikj6ue1mV9NFCnPKQT.KkRwoZMx8EaP8dJzahaVB.cxwkTMU1" 
+
+[edit]
+root# 
+
+[edit]
+root# set interfaces ge-0/0/0 description to-PE1-ge-0/0/2 
+
+[edit]
+root#
+
+--- [22:07:52] P1: set interfaces ge-0/0/0 mtu 9192
+set interfaces ge-0/0/0 mtu 9192
+
+[edit]
+root#
+
+--- [22:07:53] P1: set interfaces ge-0/0/0 unit 0 family inet address 10.0.13.2/30
+set interfaces ge-0/0/0 mtu 9192 
+
+[edit]
+root# 
+
+[edit]
+root# set interfaces ge-0/0/0 unit 0 family inet address 10.0.13.2/30 
+
+[edit]
+root#
+
+--- [22:07:53] P1: set interfaces ge-0/0/0 unit 0 family mpls
+set interfaces ge-0/0/0 unit 0 family mpls
+
+[edit]
+root#
+
+--- [22:07:55] P1: set interfaces ge-0/0/1 description to-PE2-ge-0/0/2
+set interfaces ge-0/0/0 unit 0 family mpls 
+
+[edit]
+root# 
+
+[edit]
+root# set interfaces ge-0/0/1 description to-PE2-ge-0/0/2 
+
+[edit]
+root#
+
+--- [22:07:55] P1: set interfaces ge-0/0/1 mtu 9192
+set interfaces ge-0/0/1 mtu 9192
+
+[edit]
+root#
+
+--- [22:07:57] P1: set interfaces ge-0/0/1 unit 0 family inet address 10.0.23.2/30
+set inter                                                                               
+Auto Image Upgrade: No DHCP Client in bound state, reset all DHCP clients                                                                               
+                                                                               
+Auto Image Upgrade: DHCP INET6 Client State Reset : fxp0.0                                                                                
+                                                                               
+Auto Image Upgrade: DHCP INET6 Client State Reset : fxp0.0                                                                                
+faces ge-0/0/1 mtu 9192 
+
+[edit]
+root# 
+
+[edit]
+root# set interfaces ge-0/0/1 unit 0 family inet address 10.0.23.2/30 
+
+[edit]
+root#
+
+--- [22:07:57] P1: set interfaces ge-0/0/1 unit 0 family mpls
+[edit]
+root# set interfaces ge-0/0/1 unit 0 family mpls 
+
+[edit]
+root#
+
+--- [22:07:57] P1: set interfaces lo0 unit 0 family inet address 3.3.3.3/32
+set interfaces lo0 unit 0 family inet address 3.3.3.3/32
+
+[edit]
+root#
+
+--- [22:07:58] P1: set routing-options router-id 3.3.3.3
+set interfaces lo0 unit 0 family inet address 3.3.3.3/32 
+
+[edit]
+root# 
+
+[edit]
+root# set routing-options router-id 3.3.3.3 
+
+[edit]
+root#
+
+--- [22:07:58] P1: set protocols ospf area 0.0.0.0 interface ge-0/0/0.0 interface-type p2p
+set protocols ospf area 0.0.0.0 interface ge-0/0/0.0 interface-type p2p
+
+[edit]
+root#
+
+--- [22:07:59] P1: set protocols ospf area 0.0.0.0 interface ge-0/0/0.0 metric 100
+set protocols ospf area 0.0.0.0 interface ge-0/0/0.0 interface-type p2p 
+
+[edit]
+root#
+
+--- [22:07:59] P1: set protocols ospf area 0.0.0.0 interface ge-0/0/0.0 bfd-liveness-detection minimum-interval 1000
+set protocols ospf area 0.0.0.0 interface ge-0/0/0.0 bfd-liveness-detection minimum-interval 1000
+
+[edit]
+root#
+
+--- [22:08:00] P1: set protocols ospf area 0.0.0.0 interface ge-0/0/0.0 bfd-liveness-detection multiplier 3
+set protocols ospf area 0.0.0.0 interface ge-0/0/0.0 metric 100 
+
+[edit]
+root#
+
+--- [22:08:00] P1: set protocols ospf area 0.0.0.0 interface ge-0/0/1.0 interface-type p2p
+[edit]
+root# set protocols ospf area 0.0.0.0 interface ge-0/0/0.0 bfd-liveness-detection minimum-interval 1000 
+
+[edit]
+root#
+
+--- [22:08:01] P1: set protocols ospf area 0.0.0.0 interface ge-0/0/1.0 metric 100
+[edit]
+root# set protocols ospf area 0.0.0.0 interface ge-0/0/0.0 bfd-liveness-detection multiplier 3 
+
+[edit]
+root#
+
+--- [22:08:02] P1: set protocols ospf area 0.0.0.0 interface ge-0/0/1.0 bfd-liveness-detection minimum-interval 1000
+[edit]
+root# set protocols ospf area 0.0.0.0 interface ge-0/0/1.0 interface-type p2p 
+
+[edit]
+root#
+
+--- [22:08:02] P1: set protocols ospf area 0.0.0.0 interface ge-0/0/1.0 bfd-liveness-detection multiplier 3
+[edit]
+root# set protocols ospf area 0.0.0.0 interface ge-0/0/1.0 metric 100 
+
+[edit]
+root#
+
+--- [22:08:03] P1: set protocols ospf area 0.0.0.0 interface lo0.0 passive
+[edit]
+root# set protocols ospf area 0.0.0.0 interface ge-0/0/1.0 bfd-liveness-detection minimum-interval 1000 
+
+[edit]
+root#
+
+--- [22:08:05] P1: set protocols mpls interface ge-0/0/0.0
+[edit]
+root# set protocols ospf area 0.0.0.0 interface ge-0/0/1.0 bfd-liveness-detection multiplier 3 
+
+[edit]
+root# 
+
+[edit]
+root# set protocols ospf area 0.0.0.0 interface lo0.0 passive 
+
+[edit]
+root# 
+
+[edit]
+root# set protocols mpls interface ge-0/0/0.0 
+
+[edit]
+root#
+
+--- [22:08:05] P1: set protocols mpls interface ge-0/0/1.0
+[edit]
+root# set protocols mpls interface ge-0/0/1.0 
+
+[edit]
+root#
+
+--- [22:08:05] P1: set protocols ldp interface ge-0/0/0.0
+set protocols ldp interface ge-0/0/0.0
+
+[edit]
+root#
+
+--- [22:08:06] P1: set protocols ldp interface ge-0/0/1.0
+set protocols ldp interface ge-0/0/0.0 
+
+[edit]
+root#
+
+--- [22:08:06] P1: set protocols ldp interface lo0.0
+set protocols ldp interface lo0.0
+
+[edit]
+root#
+
+--- [22:08:09] P1: show | compare | no-more
+set protocols ldp interface ge-0/0/1.0 
+
+[edit]
+root# 
+
+[edit]
+root# set protocols ldp interface lo0.0 
+
+[edit]
+root# 
+
+[edit]
+root# show | compare | no-more 
+[edit system]
++  host-name P1;
++  root-authentication {
++      encrypted-password "$6$gns3labJnpr$/25G8TVsCjgPQtYlm2rXP5drDUTsbC9IxFkO9ikj6ue1mV9NFCnPKQT.KkRwoZMx8EaP8dJzahaVB.cxwkTMU1"; ## SECRET-DATA
++  }
++  login {
++      user lab {
++          class super-user;
++          authentication {
++              encrypted-password "$6$gns3labJnpr$/25G8TVsCjgPQtYlm2rXP5drDUTsbC9IxFkO9ikj6ue1mV9NFCnPKQT.KkRwoZMx8EaP8dJzahaVB.cxwkTMU1"; ## SECRET-DATA
++          }
++      }
++  }
+[edit]
+-  chassis {
+-      auto-image-upgrade;
+-  }
+[edit interfaces]
++   ge-0/0/0 {
++       description to-PE1-ge-0/0/2;
++       mtu 9192;
++       unit 0 {
++           family inet {
++               address 10.0.13.2/30;
++           }
++           family mpls;
++       }
++   }
++   ge-0/0/1 {
++       description to-PE2-ge-0/0/2;
++       mtu 9192;
++       unit 0 {
++           family inet {
++               address 10.0.23.2/30;
++           }
++           family mpls;
++       }
++   }
++   lo0 {
++       unit 0 {
++           family inet {
++               address 3.3.3.3/32;
++           }
++       }
++   }
+[edit]
++  routing-options {
++      router-id 3.3.3.3;
++  }
+[edit protocols]
++   ldp {
++       interface ge-0/0/0.0;
++       interface ge-0/0/1.0;
++       interface lo0.0;
++   }
++   mpls {
++       interface ge-0/0/0.0;
++       interface ge-0/0/1.0;
++   }
++   ospf {
++       area 0.0.0.0 {
++           interface ge-0/0/0.0 {
++               interface-type p2p;
++               metric 100;
++               bfd-liveness-detection {
++                   minimum-interval 1000;
++                   multiplier 3;
++               }
++           }
++           interface ge-0/0/1.0 {
++               interface-type p2p;
++               metric 100;
++               bfd-liveness-detection {
++                   minimum-interval 1000;
++                   multiplier 3;
++               }
++           }
++           interface lo0.0 {
++               passive;
++           }
++       }
++   }
+
+[edit]
+root#
+
+--- [22:08:29] P1: commit check
+[edit]
+root# commit check 
+                                                                               
+Auto Image Upgrade: DHCP INET Client Bound interfaces :                                                                                
+                                                                               
+Auto Image Upgrade: DHCP INET Client Unbound interfaces : fxp0.0                                                                                
+                                                                               
+Auto Image Upgrade: DHCP INET6 Client Bound interfaces :                                                                                
+                                                                               
+Auto Image Upgrade: DHCP INET6 Client Unbound interfaces : fxp0.0                                                                                
+                                                                               
+Auto Image Upgrade: To stop, on CLI apply                                      
+"delete chassis auto-image-upgrade"  and commit                                                                               
+                                                                               
+Auto Image Upgrade: No DHCP Client in bound state, reset all DHCP clients                                                                               
+                                                                               
+Auto Image Upgrade: DHCP INET Client State Reset : fxp0.0                                                                                
+                                                                               
+Auto Image Upgrade: DHCP INET6 Client State Reset : fxp0.0                                                                                
+configuration check succeeds
+
+[edit]
+root#
+
+--- [22:08:54] P1: commit and-quit
+commit and-quit
+
+[edit]
+root# commit and-quit 
+                                                                               
+Auto Image Upgrade: No DHCP Client in bound state, reset all DHCP clients                                                                               
+                                                                               
+Auto Image Upgrade: DHCP INET6 Client State Reset : fxp0.0                                                                                
+                                                                               
+Auto Image Upgrade: DHCP INET6 Client State Reset : fxp0.0                                                                                
+commit complete
+Exiting configuration mode
+
+root@P1>
+
+>>> P1: commit OK
+MPLSコア冗長化 (P1追加) 設定投入  実施日 2026-12-07
+投入元: examples/junos_ccc_ring_topology.yml の config:
+
+==============================================================================
+[22:08:58] ### PE1 (10.13.3.65:5005)
+==============================================================================
+
+--- [22:08:58] PE1: 
+root@PE1>
+
+--- [22:08:58] PE1: set cli screen-width 1024
+set cli screen-width 1024
+
+root@PE1>
+
+--- [22:08:59] PE1: configure
+set cli screen-width 1024 
+Screen width set to 1024
+
+root@PE1> 
+
+root@PE1> configure 
+Entering configuration mode
+
+[edit]
+root@PE1#
+
+--- [22:08:59] PE1: set system host-name PE1
+[edit]
+root@PE1# set system host-name PE1 
+
+[edit]
+root@PE1# 
+
+[edit]
+root@PE1#
+
+--- [22:09:00] PE1: delete chassis auto-image-upgrade
+delete chassis auto-image-upgrade 
+warning: statement not found
+
+[edit]
+root@PE1#
+
+--- [22:09:01] PE1: set system root-authentication encrypted-password "$6$gns3labJnpr$/25G8TVsCjgPQtYlm2rXP5drDUTsbC9IxFkO9ikj6ue1mV9NFCnPKQT.KkRwoZMx8EaP8dJzahaVB.cxwkTMU1"
+[edit]
+root@PE1# set system root-authentication encrypted-password "$6$gns3labJnpr$/25G8TVsCjgPQtYlm2rXP5drDUTsbC9IxFkO9ikj6ue1mV9NFCnPKQT.KkRwoZMx8EaP8dJzahaVB.cxwkTMU1" 
+
+[edit]
+root@PE1#
+
+--- [22:09:01] PE1: set system login user lab class super-user
+[edit]
+root@PE1# set system login user lab class super-user 
+
+[edit]
+root@PE1#
+
+--- [22:09:01] PE1: set system login user lab authentication encrypted-password "$6$gns3labJnpr$/25G8TVsCjgPQtYlm2rXP5drDUTsbC9IxFkO9ikj6ue1mV9NFCnPKQT.KkRwoZMx8EaP8dJzahaVB.cxwkTMU1"
+set system login user lab authentication encrypted-password "$6$gns3labJnpr$/25G8TVsCjgPQtYlm2rXP5drDUTsbC9IxFkO9ikj6ue1mV9NFCnPKQT.KkRwoZMx8EaP8dJzahaVB.cxwkTMU1"
+
+[edit]
+root@PE1#
+
+--- [22:09:03] PE1: set interfaces ge-0/0/0 description to-SW1-Ethernet0/0
+set system login user lab authentication encrypted-password "$6$gns3labJnpr$/25G8TVsCjgPQtYlm2rXP5drDUTsbC9IxFkO9ikj6ue1mV9NFCnPKQT.KkRwoZMx8EaP8dJzahaVB.cxwkTMU1" 
+
+[edit]
+root@PE1# 
+
+[edit]
+root@PE1# set interfaces ge-0/0/0 description to-SW1-Ethernet0/0 
+
+[edit]
+root@PE1#
+
+--- [22:09:03] PE1: set interfaces ge-0/0/0 mtu 1600
+set interfaces ge-0/0/0 mtu 1600
+
+[edit]
+root@PE1#
+
+--- [22:09:04] PE1: set interfaces ge-0/0/0 encapsulation ethernet-ccc
+set interfaces ge-0/0/0 mtu 1600 
+
+[edit]
+root@PE1# 
+
+[edit]
+root@PE1# set interfaces ge-0/0/0 encapsulation ethernet-ccc 
+
+[edit]
+root@PE1#
+
+--- [22:09:05] PE1: set interfaces ge-0/0/0 unit 0 family ccc
+[edit]
+root@PE1# set interfaces ge-0/0/0 unit 0 family ccc 
+
+[edit]
+root@PE1#
+
+--- [22:09:05] PE1: set interfaces ge-0/0/1 description to-PE2-ge-0/0/1
+set interfaces ge-0/0/1 description to-PE2-ge-0/0/1
+
+[edit]
+root@PE1#
+
+--- [22:09:06] PE1: set interfaces ge-0/0/1 mtu 9192
+set interfaces ge-0/0/1 description to-PE2-ge-0/0/1 
+
+[edit]
+root@PE1# 
+
+[edit]
+root@PE1# set interfaces ge-0/0/1 mtu 9192 
+
+[edit]
+root@PE1#
+
+--- [22:09:06] PE1: set interfaces ge-0/0/1 unit 0 family inet address 10.0.12.1/30
+[edit]
+root@PE1# set interfaces ge-0/0/1 unit 0 family inet address 10.0.12.1/30 
+
+[edit]
+root@PE1# 
+
+[edit]
+root@PE1#
+
+--- [22:09:07] PE1: set interfaces ge-0/0/1 unit 0 family mpls
+set interfaces ge-0/0/1 unit 0 family mpls 
+
+[edit]
+root@PE1#
+
+--- [22:09:07] PE1: set interfaces lo0 unit 0 family inet address 1.1.1.1/32
+[edit]
+root@PE1# set interfaces lo0 unit 0 family inet address 1.1.1.1/32 
+
+[edit]
+root@PE1#
+
+--- [22:09:08] PE1: set routing-options router-id 1.1.1.1
+[edit]
+root@PE1# set routing-options router-id 1.1.1.1 
+
+[edit]
+root@PE1#
+
+--- [22:09:08] PE1: set interfaces ge-0/0/2 description to-P1-ge-0/0/0
+[edit]
+root@PE1# set interfaces ge-0/0/2 description to-P1-ge-0/0/0 
+
+[edit]
+root@PE1#
+
+--- [22:09:08] PE1: set interfaces ge-0/0/2 mtu 9192
+set interfaces ge-0/0/2 mtu 9192
+
+[edit]
+root@PE1#
+
+--- [22:09:09] PE1: set interfaces ge-0/0/2 unit 0 family inet address 10.0.13.1/30
+set interfaces ge-0/0/2 mtu 9192 
+
+[edit]
+root@PE1# 
+
+[edit]
+root@PE1# set interfaces ge-0/0/2 unit 0 family inet address 10.0.13.1/30 
+
+[edit]
+root@PE1#
+
+--- [22:09:09] PE1: set interfaces ge-0/0/2 unit 0 family mpls
+set interfaces ge-0/0/2 unit 0 family mpls
+
+[edit]
+root@PE1#
+
+--- [22:09:10] PE1: set protocols ospf area 0.0.0.0 interface ge-0/0/1.0 interface-type p2p
+set interfaces ge-0/0/2 unit 0 family mpls 
+
+[edit]
+root@PE1# 
+
+[edit]
+root@PE1# set protocols ospf area 0.0.0.0 interface ge-0/0/1.0 interface-type p2p 
+
+[edit]
+root@PE1#
+
+--- [22:09:11] PE1: set protocols ospf area 0.0.0.0 interface ge-0/0/1.0 metric 10
+[edit]
+root@PE1# set protocols ospf area 0.0.0.0 interface ge-0/0/1.0 metric 10 
+
+[edit]
+root@PE1#
+
+--- [22:09:12] PE1: set protocols ospf area 0.0.0.0 interface ge-0/0/1.0 bfd-liveness-detection minimum-interval 1000
+[edit]
+root@PE1# set protocols ospf area 0.0.0.0 interface ge-0/0/1.0 bfd-liveness-detection minimum-interval 1000 
+
+[edit]
+root@PE1#
+
+--- [22:09:13] PE1: set protocols ospf area 0.0.0.0 interface ge-0/0/1.0 bfd-liveness-detection multiplier 3
+[edit]
+root@PE1# set protocols ospf area 0.0.0.0 interface ge-0/0/1.0 bfd-liveness-detection multiplier 3 
+
+[edit]
+root@PE1#
+
+--- [22:09:13] PE1: set protocols ospf area 0.0.0.0 interface ge-0/0/2.0 interface-type p2p
+[edit]
+root@PE1# set protocols ospf area 0.0.0.0 interface ge-0/0/2.0 interface-type p2p 
+
+[edit]
+root@PE1#
+
+--- [22:09:13] PE1: set protocols ospf area 0.0.0.0 interface ge-0/0/2.0 metric 100
+set protocols ospf area 0.0.0.0 interface ge-0/0/2.0 metric 100
+
+[edit]
+root@PE1#
+
+--- [22:09:14] PE1: set protocols ospf area 0.0.0.0 interface ge-0/0/2.0 bfd-liveness-detection minimum-interval 1000
+set protocols ospf area 0.0.0.0 interface ge-0/0/2.0 metric 100 
+
+[edit]
+root@PE1#
+
+--- [22:09:15] PE1: set protocols ospf area 0.0.0.0 interface ge-0/0/2.0 bfd-liveness-detection multiplier 3
+[edit]
+root@PE1# set protocols ospf area 0.0.0.0 interface ge-0/0/2.0 bfd-liveness-detection minimum-interval 1000 
+
+[edit]
+root@PE1#
+
+--- [22:09:15] PE1: set protocols ospf area 0.0.0.0 interface lo0.0 passive
+set protocols ospf area 0.0.0.0 interface lo0.0 passive
+
+[edit]
+root@PE1#
+
+--- [22:09:16] PE1: set protocols mpls interface ge-0/0/1.0
+set protocols ospf area 0.0.0.0 interface ge-0/0/2.0 bfd-liveness-detection multiplier 3 
+
+[edit]
+root@PE1# 
+
+[edit]
+root@PE1# set protocols ospf area 0.0.0.0 interface lo0.0 passive 
+
+[edit]
+root@PE1# 
+
+[edit]
+root@PE1# set protocols mpls interface ge-0/0/1.0 
+
+[edit]
+root@PE1#
+
+--- [22:09:17] PE1: set protocols mpls interface ge-0/0/2.0
+[edit]
+root@PE1# set protocols mpls interface ge-0/0/2.0 
+
+[edit]
+root@PE1#
+
+--- [22:09:17] PE1: set protocols ldp interface ge-0/0/1.0
+[edit]
+root@PE1# set protocols ldp interface ge-0/0/1.0 
+
+[edit]
+root@PE1#
+
+--- [22:09:17] PE1: set protocols ldp interface ge-0/0/2.0
+set protocols ldp interface ge-0/0/2.0
+
+[edit]
+root@PE1#
+
+--- [22:09:18] PE1: set protocols ldp interface lo0.0
+set protocols ldp interface ge-0/0/2.0 
+
+[edit]
+root@PE1#
+
+--- [22:09:19] PE1: set protocols l2circuit neighbor 2.2.2.2 interface ge-0/0/0.0 virtual-circuit-id 100
+[edit]
+root@PE1# set protocols ldp interface lo0.0 
+
+[edit]
+root@PE1# 
+
+[edit]
+root@PE1# set protocols l2circuit neighbor 2.2.2.2 interface ge-0/0/0.0 virtual-circuit-id 100 
+
+[edit]
+root@PE1#
+
+--- [22:09:19] PE1: show | compare | no-more
+show | compare | no-more
+
+[edit]
+root@PE1#
+
+--- [22:09:40] PE1: commit check
+show | compare | no-more 
+[edit interfaces ge-0/0/0]
+-   description to-SW1-Gi0/0;
++   description to-SW1-Ethernet0/0;
+[edit interfaces]
++   ge-0/0/2 {
++       description to-P1-ge-0/0/0;
++       mtu 9192;
++       unit 0 {
++           family inet {
++               address 10.0.13.1/30;
++           }
++           family mpls;
++       }
++   }
+[edit protocols ldp]
++    interface ge-0/0/2.0;
+[edit protocols mpls]
+     interface ge-0/0/1.0 { ... }
++    interface ge-0/0/2.0;
+[edit protocols ospf area 0.0.0.0 interface ge-0/0/1.0]
++     metric 10;
++     bfd-liveness-detection {
++         minimum-interval 1000;
++         multiplier 3;
++     }
+[edit protocols ospf area 0.0.0.0]
+      interface lo0.0 { ... }
++     interface ge-0/0/2.0 {
++         interface-type p2p;
++         metric 100;
++         bfd-liveness-detection {
++             minimum-interval 1000;
++             multiplier 3;
++         }
++     }
+
+[edit]
+root@PE1# 
+
+[edit]
+root@PE1# commit check 
+configuration check succeeds
+
+[edit]
+root@PE1#
+
+--- [22:09:40] PE1: commit and-quit
+commit and-quit
+
+[edit]
+root@PE1#
+commit and-quit 
+commit complete
+Exiting configuration mode
+
+root@PE1>
+>>> PE1: commit OK
+
+==============================================================================
+[22:09:54] ### PE2 (10.13.3.65:5007)
+==============================================================================
+
+--- [22:09:54] PE2: 
+root@PE2>
+
+--- [22:09:54] PE2: set cli screen-width 1024
+set cli screen-width 1024
+
+root@PE2>
+
+--- [22:09:54] PE2: configure
+set cli screen-width 1024 
+Screen width set to 1024
+
+root@PE2> 
+
+root@PE2> configure 
+Entering configuration mode
+
+[edit]
+root@PE2#
+
+--- [22:09:54] PE2: set system host-name PE2
+set system host-name PE2
+
+[edit]
+root@PE2#
+
+--- [22:09:55] PE2: delete chassis auto-image-upgrade
+set system host-name PE2 
+
+[edit]
+root@PE2# 
+
+[edit]
+root@PE2# delete chassis auto-image-upgrade 
+warning: statement not found
+
+[edit]
+root@PE2#
+
+--- [22:09:56] PE2: set system root-authentication encrypted-password "$6$gns3labJnpr$/25G8TVsCjgPQtYlm2rXP5drDUTsbC9IxFkO9ikj6ue1mV9NFCnPKQT.KkRwoZMx8EaP8dJzahaVB.cxwkTMU1"
+[edit]
+root@PE2# set system root-authentication encrypted-password "$6$gns3labJnpr$/25G8TVsCjgPQtYlm2rXP5drDUTsbC9IxFkO9ikj6ue1mV9NFCnPKQT.KkRwoZMx8EaP8dJzahaVB.cxwkTMU1" 
+
+[edit]
+root@PE2#
+
+--- [22:09:57] PE2: set system login user lab class super-user
+[edit]
+root@PE2# set system login user lab class super-user 
+
+[edit]
+root@PE2#
+
+--- [22:09:57] PE2: set system login user lab authentication encrypted-password "$6$gns3labJnpr$/25G8TVsCjgPQtYlm2rXP5drDUTsbC9IxFkO9ikj6ue1mV9NFCnPKQT.KkRwoZMx8EaP8dJzahaVB.cxwkTMU1"
+set system login user lab authentication encrypted-password "$6$gns3labJnpr$/25G8TVsCjgPQtYlm2rXP5drDUTsbC9IxFkO9ikj6ue1mV9NFCnPKQT.KkRwoZMx8EaP8dJzahaVB.cxwkTMU1"
+
+[edit]
+root@PE2#
+
+--- [22:09:59] PE2: set interfaces ge-0/0/0 description to-SW2-Ethernet0/0
+set system login user lab authentication encrypted-password "$6$gns3labJnpr$/25G8TVsCjgPQtYlm2rXP5drDUTsbC9IxFkO9ikj6ue1mV9NFCnPKQT.KkRwoZMx8EaP8dJzahaVB.cxwkTMU1" 
+
+[edit]
+root@PE2# 
+
+[edit]
+root@PE2# set interfaces ge-0/0/0 description to-SW2-Ethernet0/0 
+
+[edit]
+root@PE2#
+
+--- [22:09:59] PE2: set interfaces ge-0/0/0 mtu 1600
+[edit]
+root@PE2# set interfaces ge-0/0/0 mtu 1600 
+
+[edit]
+root@PE2#
+
+--- [22:10:00] PE2: set interfaces ge-0/0/0 encapsulation ethernet-ccc
+set interfaces ge-0/0/0 encapsulation ethernet-ccc
+
+[edit]
+root@PE2#
+
+--- [22:10:00] PE2: set interfaces ge-0/0/0 unit 0 family ccc
+set interfaces ge-0/0/0 encapsulation ethernet-ccc 
+
+[edit]
+root@PE2# 
+
+[edit]
+root@PE2# set interfaces ge-0/0/0 unit 0 family ccc 
+
+[edit]
+root@PE2#
+
+--- [22:10:01] PE2: set interfaces ge-0/0/1 description to-PE1-ge-0/0/1
+[edit]
+root@PE2# set interfaces ge-0/0/1 description to-PE1-ge-0/0/1 
+
+[edit]
+root@PE2#
+
+--- [22:10:02] PE2: set interfaces ge-0/0/1 mtu 9192
+[edit]
+root@PE2# set interfaces ge-0/0/1 mtu 9192 
+
+[edit]
+root@PE2#
+
+--- [22:10:02] PE2: set interfaces ge-0/0/1 unit 0 family inet address 10.0.12.2/30
+set interfaces ge-0/0/1 unit 0 family inet address 10.0.12.2/30
+
+[edit]
+root@PE2#
+
+--- [22:10:02] PE2: set interfaces ge-0/0/1 unit 0 family mpls
+set interfaces ge-0/0/1 unit 0 family inet address 10.0.12.2/30 
+
+[edit]
+root@PE2#
+
+--- [22:10:03] PE2: set interfaces lo0 unit 0 family inet address 2.2.2.2/32
+[edit]
+root@PE2# set interfaces ge-0/0/1 unit 0 family mpls 
+
+[edit]
+root@PE2# 
+
+[edit]
+root@PE2# set interfaces lo0 unit 0 family inet address 2.2.2.2/32 
+
+[edit]
+root@PE2#
+
+--- [22:10:04] PE2: set routing-options router-id 2.2.2.2
+[edit]
+root@PE2# set routing-options router-id 2.2.2.2 
+
+[edit]
+root@PE2#
+
+--- [22:10:04] PE2: set interfaces ge-0/0/2 description to-P1-ge-0/0/1
+set interfaces ge-0/0/2 description to-P1-ge-0/0/1
+
+[edit]
+root@PE2#
+
+--- [22:10:05] PE2: set interfaces ge-0/0/2 mtu 9192
+set interfaces ge-0/0/2 description to-P1-ge-0/0/1 
+
+[edit]
+root@PE2# 
+
+[edit]
+root@PE2# set interfaces ge-0/0/2 mtu 9192 
+
+[edit]
+root@PE2#
+
+--- [22:10:05] PE2: set interfaces ge-0/0/2 unit 0 family inet address 10.0.23.1/30
+set interfaces ge-0/0/2 unit 0 family inet address 10.0.23.1/30
+
+[edit]
+root@PE2#
+
+--- [22:10:05] PE2: set interfaces ge-0/0/2 unit 0 family mpls
+set interfaces ge-0/0/2 unit 0 family inet address 10.0.23.1/30 
+
+[edit]
+root@PE2#
+
+--- [22:10:06] PE2: set protocols ospf area 0.0.0.0 interface ge-0/0/1.0 interface-type p2p
+[edit]
+root@PE2# set interfaces ge-0/0/2 unit 0 family mpls 
+
+[edit]
+root@PE2# 
+
+[edit]
+root@PE2# set protocols ospf area 0.0.0.0 interface ge-0/0/1.0 interface-type p2p 
+
+[edit]
+root@PE2#
+
+--- [22:10:06] PE2: set protocols ospf area 0.0.0.0 interface ge-0/0/1.0 metric 10
+set protocols ospf area 0.0.0.0 interface ge-0/0/1.0 metric 10
+
+[edit]
+root@PE2#
+
+--- [22:10:07] PE2: set protocols ospf area 0.0.0.0 interface ge-0/0/1.0 bfd-liveness-detection minimum-interval 1000
+set protocols ospf area 0.0.0.0 interface ge-0/0/1.0 metric 10 
+
+[edit]
+root@PE2#
+
+--- [22:10:07] PE2: set protocols ospf area 0.0.0.0 interface ge-0/0/1.0 bfd-liveness-detection multiplier 3
+set protocols ospf area 0.0.0.0 interface ge-0/0/1.0 bfd-liveness-detection multiplier 3
+
+[edit]
+root@PE2#
+
+--- [22:10:08] PE2: set protocols ospf area 0.0.0.0 interface ge-0/0/2.0 interface-type p2p
+set protocols ospf area 0.0.0.0 interface ge-0/0/1.0 bfd-liveness-detection minimum-interval 1000 
+
+[edit]
+root@PE2#
+
+--- [22:10:08] PE2: set protocols ospf area 0.0.0.0 interface ge-0/0/2.0 metric 100
+set protocols ospf area 0.0.0.0 interface ge-0/0/2.0 metric 100
+
+[edit]
+root@PE2#
+
+--- [22:10:09] PE2: set protocols ospf area 0.0.0.0 interface ge-0/0/2.0 bfd-liveness-detection minimum-interval 1000
+set protocols ospf area 0.0.0.0 interface ge-0/0/1.0 bfd-liveness-detection multiplier 3 
+
+[edit]
+root@PE2#
+
+--- [22:10:09] PE2: set protocols ospf area 0.0.0.0 interface ge-0/0/2.0 bfd-liveness-detection multiplier 3
+[edit]
+root@PE2# set protocols ospf area 0.0.0.0 interface ge-0/0/2.0 interface-type p2p 
+
+[edit]
+root@PE2#
+
+--- [22:10:10] PE2: set protocols ospf area 0.0.0.0 interface lo0.0 passive
+[edit]
+root@PE2# set protocols ospf area 0.0.0.0 interface ge-0/0/2.0 metric 100 
+
+[edit]
+root@PE2#
+
+--- [22:10:10] PE2: set protocols mpls interface ge-0/0/1.0
+set protocols mpls interface ge-0/0/1.0
+
+[edit]
+root@PE2#
+
+--- [22:10:12] PE2: set protocols mpls interface ge-0/0/2.0
+set protocols ospf area 0.0.0.0 interface ge-0/0/2.0 bfd-liveness-detection minimum-interval 1000 
+
+[edit]
+root@PE2# 
+
+[edit]
+root@PE2# set protocols ospf area 0.0.0.0 interface ge-0/0/2.0 bfd-liveness-detection multiplier 3 
+
+[edit]
+root@PE2# 
+
+[edit]
+root@PE2# set protocols ospf area 0.0.0.0 interface lo0.0 passive 
+
+[edit]
+root@PE2# 
+
+[edit]
+root@PE2# set protocols mpls interface ge-0/0/1.0 
+
+[edit]
+root@PE2#
+
+--- [22:10:12] PE2: set protocols ldp interface ge-0/0/1.0
+set protocols ldp interface ge-0/0/1.0
+
+[edit]
+root@PE2#
+
+--- [22:10:13] PE2: set protocols ldp interface ge-0/0/2.0
+set protocols mpls interface ge-0/0/2.0 
+
+[edit]
+root@PE2# 
+
+[edit]
+root@PE2# set protocols ldp interface ge-0/0/1.0 
+
+[edit]
+root@PE2#
+
+--- [22:10:13] PE2: set protocols ldp interface lo0.0
+set protocols ldp interface lo0.0
+
+[edit]
+root@PE2#
+
+--- [22:10:15] PE2: set protocols l2circuit neighbor 1.1.1.1 interface ge-0/0/0.0 virtual-circuit-id 100
+set protocols ldp interface ge-0/0/2.0 
+
+[edit]
+root@PE2# 
+
+[edit]
+root@PE2# set protocols ldp interface lo0.0 
+
+[edit]
+root@PE2# 
+
+[edit]
+root@PE2# set protocols l2circuit neighbor 1.1.1.1 interface ge-0/0/0.0 virtual-circuit-id 100 
+
+[edit]
+root@PE2#
+
+--- [22:10:15] PE2: show | compare | no-more
+show | compare | no-more
+
+[edit]
+root@PE2#
+
+--- [22:10:40] PE2: commit check
+show | compare | no-more 
+[edit interfaces ge-0/0/0]
+-   description to-SW2-Gi0/0;
++   description to-SW2-Ethernet0/0;
+[edit interfaces]
++   ge-0/0/2 {
++       description to-P1-ge-0/0/1;
++       mtu 9192;
++       unit 0 {
++           family inet {
++               address 10.0.23.1/30;
++           }
++           family mpls;
++       }
++   }
+[edit protocols ldp]
++    interface ge-0/0/2.0;
+[edit protocols mpls]
+     interface ge-0/0/1.0 { ... }
++    interface ge-0/0/2.0;
+[edit protocols ospf area 0.0.0.0 interface ge-0/0/1.0]
++     metric 10;
++     bfd-liveness-detection {
++         minimum-interval 1000;
++         multiplier 3;
++     }
+[edit protocols ospf area 0.0.0.0]
+      interface lo0.0 { ... }
++     interface ge-0/0/2.0 {
++         interface-type p2p;
++         metric 100;
++         bfd-liveness-detection {
++             minimum-interval 1000;
++             multiplier 3;
++         }
++     }
+
+[edit]
+root@PE2# 
+
+[edit]
+root@PE2# commit check 
+configuration check succeeds
+
+[edit]
+root@PE2#
+
+--- [22:11:00] PE2: commit and-quit
+[edit]
+root@PE2# commit and-quit 
+commit complete
+Exiting configuration mode
+
+root@PE2>
+
+>>> PE2: commit OK

@@ -1,0 +1,262 @@
+MPLSコア冗長化 (P1追加) 投入後の状態確認  実施日 2026-12-07
+
+==============================================================================
+[22:12:12] ### V-1 PE1
+==============================================================================
+
+--- [22:12:13] PE1: show ospf neighbor
+show ospf neighbor
+
+root@PE1> show ospf neighbor 
+Address          Interface              State           ID               Pri  Dead
+10.0.12.2        ge-0/0/1.0             Full            2.2.2.2          128    34
+10.0.13.2        ge-0/0/2.0             Full            3.3.3.3          128    32
+
+root@PE1>
+
+--- [22:12:15] PE1: show bfd session
+root@PE1> show bfd session 
+                                                  Detect   Transmit
+Address                  State     Interface      Time     Interval  Multiplier
+10.0.12.2                Up        ge-0/0/1.0     3.000     1.000        3   
+10.0.13.2                Up        ge-0/0/2.0     3.000     1.000        3   
+
+2 sessions, 2 clients
+Cumulative transmit rate 2.0 pps, cumulative receive rate 2.0 pps
+
+root@PE1>
+
+--- [22:12:15] PE1: show ldp session
+root@PE1> show ldp session 
+  Address                           State       Connection  Hold time  Adv. Mode
+2.2.2.2                             Operational Open          23         DU
+3.3.3.3                             Operational Open          25         DU
+
+root@PE1>
+
+--- [22:12:18] PE1: show route table inet.3
+root@PE1> show route table inet.3 
+
+inet.3: 2 destinations, 2 routes (2 active, 0 holddown, 0 hidden)
++ = Active Route, - = Last Active, * = Both
+
+2.2.2.2/32         *[LDP/9] 04:32:24, metric 1
+                    >  to 10.0.12.2 via ge-0/0/1.0
+3.3.3.3/32         *[LDP/9] 00:02:18, metric 1
+                    >  to 10.0.13.2 via ge-0/0/2.0
+
+root@PE1>
+
+--- [22:12:18] PE1: show l2circuit connections | no-more
+show l2circuit connections | no-more
+
+root@PE1>
+
+--- [22:12:20] PE1: show route 2.2.2.2 table inet.0
+show l2circuit connections | no-more 
+Layer-2 Circuit Connections:
+
+Legend for connection status (St)   
+EI -- encapsulation invalid      NP -- interface h/w not present   
+MM -- mtu mismatch               Dn -- down                       
+EM -- encapsulation mismatch     VC-Dn -- Virtual circuit Down    
+CM -- control-word mismatch      Up -- operational                
+VM -- vlan id mismatch           CF -- Call admission control failure
+OL -- no outgoing label          IB -- TDM incompatible bitrate 
+NC -- intf encaps not CCC/TCC    TM -- TDM misconfiguration 
+BK -- Backup Connection          ST -- Standby Connection
+CB -- rcvd cell-bundle size bad  SP -- Static Pseudowire
+LD -- local site signaled down   RS -- remote site standby
+RD -- remote site signaled down  HS -- Hot-standby Connection
+XX -- unknown
+
+Legend for interface status  
+Up -- operational            
+Dn -- down                   
+Neighbor: 2.2.2.2 
+    Interface                 Type  St     Time last up          # Up trans
+    ge-0/0/0.0(vc 100)        rmt   Up     Dec  7 08:57:17 2026           1
+      Remote PE: 2.2.2.2, Negotiated control-word: Yes (Null)
+      Incoming label: 299824, Outgoing label: 299776
+      Negotiated PW status TLV: No
+      Local interface: ge-0/0/0.0, Status: Up, Encapsulation: ETHERNET
+      Flow Label Transmit: No, Flow Label Receive: No
+
+root@PE1> 
+
+root@PE1> show route 2.2.2.2 table inet.0 
+
+inet.0: 10 destinations, 10 routes (10 active, 0 holddown, 0 hidden)
++ = Active Route, - = Last Active, * = Both
+
+2.2.2.2/32         *[OSPF/10] 00:02:29, metric 10
+                    >  to 10.0.12.2 via ge-0/0/1.0
+
+root@PE1>
+
+==============================================================================
+[22:12:20] ### V-2 PE2
+==============================================================================
+
+--- [22:12:22] PE2: show ospf neighbor
+set cli screen-width 1024 
+Screen width set to 1024
+
+root@PE2> 
+
+root@PE2> show ospf neighbor 
+Address          Interface              State           ID               Pri  Dead
+10.0.12.1        ge-0/0/1.0             Full            1.1.1.1          128    37
+10.0.23.2        ge-0/0/2.0             Full            3.3.3.3          128    32
+
+root@PE2>
+
+--- [22:12:23] PE2: show bfd session
+show bfd session
+
+root@PE2> show bfd session 
+                                                  Detect   Transmit
+Address                  State     Interface      Time     Interval  Multiplier
+10.0.12.1                Up        ge-0/0/1.0     3.000     1.000        3   
+10.0.23.2                Up        ge-0/0/2.0     3.000     1.000        3   
+
+2 sessions, 2 clients
+Cumulative transmit rate 2.0 pps, cumulative receive rate 2.0 pps
+
+root@PE2>
+
+--- [22:12:23] PE2: show ldp session
+root@PE2> show ldp session 
+  Address                           State       Connection  Hold time  Adv. Mode
+1.1.1.1                             Operational Open          27         DU
+3.3.3.3                             Operational Open          27         DU
+
+root@PE2>
+
+--- [22:12:25] PE2: show route table inet.3
+root@PE2> show route table inet.3 
+
+inet.3: 2 destinations, 2 routes (2 active, 0 holddown, 0 hidden)
++ = Active Route, - = Last Active, * = Both
+
+1.1.1.1/32         *[LDP/9] 04:32:31, metric 1
+                    >  to 10.0.12.1 via ge-0/0/1.0
+3.3.3.3/32         *[LDP/9] 00:01:21, metric 1
+                    >  to 10.0.23.2 via ge-0/0/2.0
+
+root@PE2>
+
+--- [22:12:25] PE2: show l2circuit connections | no-more
+show l2circuit connections | no-more
+
+root@PE2>
+
+--- [22:12:28] PE2: show route 1.1.1.1 table inet.0
+show l2circuit connections | no-more 
+Layer-2 Circuit Connections:
+
+Legend for connection status (St)   
+EI -- encapsulation invalid      NP -- interface h/w not present   
+MM -- mtu mismatch               Dn -- down                       
+EM -- encapsulation mismatch     VC-Dn -- Virtual circuit Down    
+CM -- control-word mismatch      Up -- operational                
+VM -- vlan id mismatch           CF -- Call admission control failure
+OL -- no outgoing label          IB -- TDM incompatible bitrate 
+NC -- intf encaps not CCC/TCC    TM -- TDM misconfiguration 
+BK -- Backup Connection          ST -- Standby Connection
+CB -- rcvd cell-bundle size bad  SP -- Static Pseudowire
+LD -- local site signaled down   RS -- remote site standby
+RD -- remote site signaled down  HS -- Hot-standby Connection
+XX -- unknown
+
+Legend for interface status  
+Up -- operational            
+Dn -- down                   
+Neighbor: 1.1.1.1 
+    Interface                 Type  St     Time last up          # Up trans
+    ge-0/0/0.0(vc 100)        rmt   Up     Dec  7 08:57:17 2026           1
+      Remote PE: 1.1.1.1, Negotiated control-word: Yes (Null)
+      Incoming label: 299776, Outgoing label: 299824
+      Negotiated PW status TLV: No
+      Local interface: ge-0/0/0.0, Status: Up, Encapsulation: ETHERNET
+      Flow Label Transmit: No, Flow Label Receive: No
+
+root@PE2> 
+
+root@PE2> show route 1.1.1.1 table inet.0 
+
+inet.0: 10 destinations, 10 routes (10 active, 0 holddown, 0 hidden)
++ = Active Route, - = Last Active, * = Both
+
+1.1.1.1/32         *[OSPF/10] 00:01:31, metric 10
+                    >  to 10.0.12.1 via ge-0/0/1.0
+
+root@PE2>
+
+==============================================================================
+[22:12:28] ### V-3 P1
+==============================================================================
+
+--- [22:12:29] P1: show ospf neighbor
+set cli screen-width 1024 
+Screen width set to 1024
+
+root@P1> 
+
+root@P1> show ospf neighbor 
+Address          Interface              State           ID               Pri  Dead
+10.0.13.1        ge-0/0/0.0             Full            1.1.1.1          128    35
+10.0.23.1        ge-0/0/1.0             Full            2.2.2.2          128    36
+
+root@P1>
+
+--- [22:12:30] P1: show bfd session
+root@P1> show bfd session 
+                                                  Detect   Transmit
+Address                  State     Interface      Time     Interval  Multiplier
+10.0.13.1                Up        ge-0/0/0.0     3.000     1.000        3   
+10.0.23.1                Up        ge-0/0/1.0     3.000     1.000        3   
+
+2 sessions, 2 clients
+Cumulative transmit rate 2.0 pps, cumulative receive rate 2.0 pps
+
+root@P1>
+
+--- [22:12:30] P1: show ldp session
+show ldp session
+
+root@P1> show ldp session 
+  Address                           State       Connection  Hold time  Adv. Mode
+1.1.1.1                             Operational Open          20         DU
+2.2.2.2                             Operational Open          20         DU
+
+root@P1>
+
+--- [22:12:34] P1: show route table mpls.0 | no-more
+root@P1> show route table mpls.0 | no-more 
+
+mpls.0: 10 destinations, 10 routes (10 active, 0 holddown, 0 hidden)
++ = Active Route, - = Last Active, * = Both
+
+0                  *[MPLS/0] 00:03:43, metric 1
+                       to table inet.0
+0(S=0)             *[MPLS/0] 00:03:43, metric 1
+                       to table mpls.0
+1                  *[MPLS/0] 00:03:43, metric 1
+                       Receive
+2                  *[MPLS/0] 00:03:43, metric 1
+                       to table inet6.0
+2(S=0)             *[MPLS/0] 00:03:43, metric 1
+                       to table mpls.0
+13                 *[MPLS/0] 00:03:43, metric 1
+                       Receive
+299776             *[LDP/9] 00:02:32, metric 1
+                    >  to 10.0.13.1 via ge-0/0/0.0, Pop      
+299776(S=0)        *[LDP/9] 00:02:32, metric 1
+                    >  to 10.0.13.1 via ge-0/0/0.0, Pop      
+299792             *[LDP/9] 00:01:30, metric 1
+                    >  to 10.0.23.1 via ge-0/0/1.0, Pop      
+299792(S=0)        *[LDP/9] 00:01:30, metric 1
+                    >  to 10.0.23.1 via ge-0/0/1.0, Pop      
+
+root@P1>

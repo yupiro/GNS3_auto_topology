@@ -1,0 +1,256 @@
+===== SW3 (10.13.3.65:5002) =====
+SW3#
+SW3#end
+Translating "end"
+Translating "end"
+% Unknown command or computer name, or unable to find computer address
+SW3#
+SW3#terminal length 0
+SW3#
+SW3#configure terminal
+Enter configuration commands, one per line.  End with CNTL/Z.
+SW3(config)#
+SW3(config)#vlan 10
+SW3(config-vlan)#
+SW3(config-vlan)#exit
+SW3(config)#
+SW3(config)#default interface Ethernet0/1
+Interface Ethernet0/1 set to default configuration
+SW3(config)#
+SW3(config)#interface Ethernet0/0
+SW3(config-if)#
+SW3(config-if)# description to-SW1
+SW3(config-if)#
+SW3(config-if)# switchport mode trunk
+SW3(config-if)#
+SW3(config-if)#interface Ethernet1/0
+SW3(config-if)#
+SW3(config-if)# description to-SW2
+SW3(config-if)#
+SW3(config-if)# switchport trunk encapsulation dot1q
+SW3(config-if)#
+SW3(config-if)# switchport trunk allowed vlan 10
+SW3(config-if)#
+SW3(config-if)# switchport mode trunk
+SW3(config-if)#
+SW3(config-if)# no shutdown
+SW3(config-if)#
+SW3(config-if)#end
+SW3#
+SW3#write memory
+Building configuration...
+Compressed configuration from 1864 bytes to 1077 bytes[OK]
+SW3#
+SW3#show vlan brief
+VLAN Name                             Status    Ports
+---- -------------------------------- --------- -------------------------------
+1    default                          active    Et0/2, Et0/3, Et1/1, Et1/2
+                                                Et1/3, Et2/0, Et2/1, Et2/2
+                                                Et2/3, Et3/0, Et3/1, Et3/2
+                                                Et3/3
+10   VLAN0010                         active    
+1002 fddi-default                     act/unsup 
+1003 token-ring-default               act/unsup 
+1004 fddinet-default                  act/unsup 
+1005 trnet-default                    act/unsup 
+SW3#
+SW3#show interfaces trunk
+Port        Mode             Encapsulation  Status        Native vlan
+Et0/0       on               802.1q         trunking      1
+Et0/1       desirable        n-802.1q       trunking      1
+Port        Vlans allowed on trunk
+Et0/0       10
+Et0/1       1-4094
+Port        Vlans allowed and active in management domain
+Et0/0       10
+Et0/1       1,10
+Port        Vlans in spanning tree forwarding state and not pruned
+Et0/0       10
+Et0/1       10
+SW3#
+SW3#show spanning-tree vlan 10
+VLAN0010
+  Spanning tree enabled protocol rstp
+  Root ID    Priority    4106
+             Address     aabb.cc00.0100
+             This bridge is the root
+             Hello Time   2 sec  Max Age 20 sec  Forward Delay 15 sec
+  Bridge ID  Priority    4106   (priority 4096 sys-id-ext 10)
+             Address     aabb.cc00.0100
+             Hello Time   2 sec  Max Age 20 sec  Forward Delay 15 sec
+             Aging Time  300 sec
+Interface           Role Sts Cost      Prio.Nbr Type
+------------------- ---- --- --------- -------- --------------------------------
+Et0/0               Desg FWD 100       128.1    Shr 
+Et0/1               Desg FWD 100       128.2    Shr 
+SW3#
+SW3#
+===== SW1 (10.13.3.65:5003) =====
+SW1#
+SW1#end
+Translating "end"
+Translating "end"
+% Unknown command or computer name, or unable to find computer address
+SW1#
+SW1#terminal length 0
+SW1#
+SW1#configure terminal
+Enter configuration commands, one per line.  End with CNTL/Z.
+SW1(config)#
+SW1(config)#vlan 10
+SW1(config-vlan)#
+SW1(config-vlan)#exit
+SW1(config)#
+SW1(config)#default interface Ethernet0/1
+Interface Ethernet0/1 set to default configuration
+SW1(config)#
+SW1(config)#interface Ethernet1/0
+SW1(config-if)#
+SW1(config-if)# description to-SW3
+SW1(config-if)#
+SW1(config-if)# switchport trunk encapsulation dot1q
+SW1(config-if)#
+SW1(config-if)# switchport trunk allowed vlan 10
+SW1(config-if)#
+SW1(config-if)# switchport mode trunk
+SW1(config-if)#
+SW1(config-if)# no shutdown
+SW1(config-if)#
+SW1(config-if)#end
+SW1#
+SW1#write memory
+Building configuration...
+Compressed configuration from 1879 bytes to 1091 bytes[OK]
+SW1#
+SW1#show vlan brief
+VLAN Name                             Status    Ports
+---- -------------------------------- --------- -------------------------------
+1    default                          active    Et0/2, Et0/3, Et1/1, Et1/2
+                                                Et1/3, Et2/0, Et2/1, Et2/2
+                                                Et2/3, Et3/0, Et3/1, Et3/2
+                                                Et3/3
+10   VLAN0010                         active    
+1002 fddi-default                     act/unsup 
+1003 token-ring-default               act/unsup 
+1004 fddinet-default                  act/unsup 
+1005 trnet-default                    act/unsup 
+SW1#
+SW1#show interfaces trunk
+Port        Mode             Encapsulation  Status        Native vlan
+Et0/0       on               802.1q         trunking      1
+Et0/1       desirable        n-802.1q       trunking      1
+Et1/0       on               802.1q         trunking      1
+Port        Vlans allowed on trunk
+Et0/0       10
+Et0/1       1-4094
+Et1/0       10
+Port        Vlans allowed and active in management domain
+Et0/0       10
+Et0/1       1,10
+Et1/0       10
+Port        Vlans in spanning tree forwarding state and not pruned
+Et0/0       10
+Et0/1       10
+Et1/0       10
+SW1#
+SW1#show spanning-tree vlan 10
+VLAN0010
+  Spanning tree enabled protocol rstp
+  Root ID    Priority    4106
+             Address     aabb.cc00.0100
+             Cost        100
+             Port        5 (Ethernet1/0)
+             Hello Time   2 sec  Max Age 20 sec  Forward Delay 15 sec
+  Bridge ID  Priority    8202   (priority 8192 sys-id-ext 10)
+             Address     aabb.cc00.0200
+             Hello Time   2 sec  Max Age 20 sec  Forward Delay 15 sec
+             Aging Time  300 sec
+Interface           Role Sts Cost      Prio.Nbr Type
+------------------- ---- --- --------- -------- --------------------------------
+Et0/0               Desg FWD 100       128.1    Shr 
+Et0/1               Desg FWD 100       128.2    Shr 
+Et1/0               Root FWD 100       128.5    Shr 
+SW1#
+SW1#
+===== SW2 (10.13.3.65:5004) =====
+SW2#
+SW2#end
+Translating "end"
+Translating "end"
+% Unknown command or computer name, or unable to find computer address
+SW2#
+SW2#terminal length 0
+SW2#
+SW2#configure terminal
+Enter configuration commands, one per line.  End with CNTL/Z.
+SW2(config)#
+SW2(config)#vlan 10
+SW2(config-vlan)#
+SW2(config-vlan)#exit
+SW2(config)#
+SW2(config)#default interface Ethernet0/1
+Interface Ethernet0/1 set to default configuration
+SW2(config)#
+SW2(config)#interface Ethernet1/0
+SW2(config-if)#
+SW2(config-if)# description to-SW3
+SW2(config-if)#
+SW2(config-if)# switchport trunk encapsulation dot1q
+SW2(config-if)#
+SW2(config-if)# switchport trunk allowed vlan 10
+SW2(config-if)#
+SW2(config-if)# switchport mode trunk
+SW2(config-if)#
+SW2(config-if)# no shutdown
+SW2(config-if)#
+SW2(config-if)#end
+SW2#
+SW2#write memory
+Building configuration...
+Compressed configuration from 1843 bytes to 1072 bytes[OK]
+SW2#
+SW2#show vlan brief
+VLAN Name                             Status    Ports
+---- -------------------------------- --------- -------------------------------
+1    default                          active    Et0/2, Et0/3, Et1/1, Et1/2
+                                                Et1/3, Et2/0, Et2/1, Et2/2
+                                                Et2/3, Et3/0, Et3/1, Et3/2
+                                                Et3/3
+10   VLAN0010                         active    
+1002 fddi-default                     act/unsup 
+1003 token-ring-default               act/unsup 
+1004 fddinet-default                  act/unsup 
+1005 trnet-default                    act/unsup 
+SW2#
+SW2#show interfaces trunk
+Port        Mode             Encapsulation  Status        Native vlan
+Et0/0       on               802.1q         trunking      1
+Et0/1       desirable        n-802.1q       trunking      1
+Port        Vlans allowed on trunk
+Et0/0       10
+Et0/1       1-4094
+Port        Vlans allowed and active in management domain
+Et0/0       10
+Et0/1       1,10
+Port        Vlans in spanning tree forwarding state and not pruned
+Et0/0       10
+Et0/1       none
+SW2#
+SW2#show spanning-tree vlan 10
+VLAN0010
+  Spanning tree enabled protocol rstp
+  Root ID    Priority    4106
+             Address     aabb.cc00.0100
+             Cost        200
+             Port        1 (Ethernet0/0)
+             Hello Time   2 sec  Max Age 20 sec  Forward Delay 15 sec
+  Bridge ID  Priority    32778  (priority 32768 sys-id-ext 10)
+             Address     aabb.cc00.0300
+             Hello Time   2 sec  Max Age 20 sec  Forward Delay 15 sec
+             Aging Time  300 sec
+Interface           Role Sts Cost      Prio.Nbr Type
+------------------- ---- --- --------- -------- --------------------------------
+Et0/0               Root FWD 100       128.1    Shr 
+Et0/1               Desg BLK 100       128.2    Shr 
+SW2#
+SW2#

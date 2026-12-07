@@ -1,0 +1,231 @@
+試験A: SW2-SW3間リンク断 (SW2 Ethernet1/0 shutdown)  実施日 2026-12-07
+
+==============================================================================
+[17:53:55] ### A-1 事前状態
+==============================================================================
+
+--- [17:53:55] SW2: show spanning-tree vlan 10 | begin Interface
+show spanning-tree vlan 10 | begin Interface
+Interface           Role Sts Cost      Prio.Nbr Type
+------------------- ---- --- --------- -------- --------------------------------
+Et0/0               Altn BLK 100       128.1    Shr 
+Et1/0               Root FWD 100       128.5    Shr 
+
+
+SW2#
+SW2#
+
+--- [17:53:57] PE1: show l2circuit connections | no-more
+root@PE1> show l2circuit connections | no-more 
+Layer-2 Circuit Connections:
+
+Legend for connection status (St)   
+EI -- encapsulation invalid      NP -- interface h/w not present   
+MM -- mtu mismatch               Dn -- down                       
+EM -- encapsulation mismatch     VC-Dn -- Virtual circuit Down    
+CM -- control-word mismatch      Up -- operational                
+VM -- vlan id mismatch           CF -- Call admission control failure
+OL -- no outgoing label          IB -- TDM incompatible bitrate 
+NC -- intf encaps not CCC/TCC    TM -- TDM misconfiguration 
+BK -- Backup Connection          ST -- Standby Connection
+CB -- rcvd cell-bundle size bad  SP -- Static Pseudowire
+LD -- local site signaled down   RS -- remote site standby
+RD -- remote site signaled down  HS -- Hot-standby Connection
+XX -- unknown
+
+Legend for interface status  
+Up -- operational            
+Dn -- down                   
+Neighbor: 2.2.2.2 
+    Interface                 Type  St     Time last up          # Up trans
+    ge-0/0/0.0(vc 100)        rmt   Up     Dec  7 08:52:33 2026           1
+      Remote PE: 2.2.2.2, Negotiated control-word: Yes (Null)
+      Incoming label: 299808, Outgoing label: 299776
+      Negotiated PW status TLV: No
+      Local interface: ge-0/0/0.0, Status: Up, Encapsulation: ETHERNET
+      Flow Label Transmit: No, Flow Label Receive: No
+
+root@PE1>
+
+--- [17:53:58] PE1: show interfaces ge-0/0/0 extensive | match "Input  packets|Output packets" | no-more
+root@PE1> show interfaces ge-0/0/0 extensive | match "Input  packets|Output packets" | no-more 
+   Input  packets:                 2165                    0 pps
+   Output packets:                  294                    0 pps
+   Input  packets:                    0
+   Output packets:                    0
+   Input  packets:                    0
+   Output packets:                    0
+     Input  packets:                  731
+     Output packets:                  294
+    Input  packets:                    0
+    Output packets:                    0
+    Input  packets:                  731                    0 pps
+    Output packets:                  294                    0 pps
+
+root@PE1>
+
+==============================================================================
+[17:53:58] ### A-2 SW3→SW2(192.168.10.2) 連続ping開始 (60秒) / 10秒後に障害発生
+==============================================================================
+
+==============================================================================
+[17:54:08] ### A-2 SW2 Ethernet1/0 を shutdown
+==============================================================================
+
+--- [17:54:08] SW2: configure terminal
+configure terminal
+Enter configuration commands, one per line.  End with CNTL/Z.
+SW2(config)#
+SW2(config)#
+
+--- [17:54:08] SW2: interface Ethernet1/0
+interface Ethernet1/0
+SW2(config-if)#
+SW2(config-if)#
+
+--- [17:54:08] SW2: shutdown
+shutdown
+SW2(config-if)#
+SW2(config-if)#
+
+--- [17:54:09] SW2: end
+end
+SW2#
+SW2#
+
+連続ping結果: total=60 lost=0  (詳細: testA_ping_SW3-to-SW2.log)
+
+==============================================================================
+[17:54:59] ### A-3 障害中の状態
+==============================================================================
+
+--- [17:54:59] SW2: show spanning-tree vlan 10 | begin Interface
+show spanning-tree vlan 10 | begin Interface
+Interface           Role Sts Cost      Prio.Nbr Type
+------------------- ---- --- --------- -------- --------------------------------
+Et0/0               Root FWD 100       128.1    Shr 
+
+
+SW2#
+SW2#
+
+--- [17:54:59] SW2: show cdp neighbors
+show cdp neighbors
+Capability Codes: R - Router, T - Trans Bridge, B - Source Route Bridge
+                  S - Switch, H - Host, I - IGMP, r - Repeater, P - Phone, 
+                  D - Remote, C - CVTA, M - Two-port Mac Relay 
+
+Device ID        Local Intrfce     Holdtme    Capability  Platform  Port ID
+SW1              Eth 0/0           175             R S I  Linux Uni Eth 0/0
+SW2#
+SW2#
+
+--- [17:54:59] SW1: show spanning-tree vlan 10 | begin Interface
+show spanning-tree vlan 10 | begin Interface
+Interface           Role Sts Cost      Prio.Nbr Type
+------------------- ---- --- --------- -------- --------------------------------
+Et0/0               Desg FWD 100       128.1    Shr 
+Et1/0               Root FWD 100       128.5    Shr 
+
+
+SW1#
+SW1#
+
+--- [17:54:59] PE1: show l2circuit connections | no-more
+show l2circuit connections | no-more
+
+root@PE1>
+
+--- [17:55:02] PE1: show interfaces ge-0/0/0 extensive | match "Input  packets|Output packets" | no-more
+show l2circuit connections | no-more 
+Layer-2 Circuit Connections:
+
+Legend for connection status (St)   
+EI -- encapsulation invalid      NP -- interface h/w not present   
+MM -- mtu mismatch               Dn -- down                       
+EM -- encapsulation mismatch     VC-Dn -- Virtual circuit Down    
+CM -- control-word mismatch      Up -- operational                
+VM -- vlan id mismatch           CF -- Call admission control failure
+OL -- no outgoing label          IB -- TDM incompatible bitrate 
+NC -- intf encaps not CCC/TCC    TM -- TDM misconfiguration 
+BK -- Backup Connection          ST -- Standby Connection
+CB -- rcvd cell-bundle size bad  SP -- Static Pseudowire
+LD -- local site signaled down   RS -- remote site standby
+RD -- remote site signaled down  HS -- Hot-standby Connection
+XX -- unknown
+
+Legend for interface status  
+Up -- operational            
+Dn -- down                   
+Neighbor: 2.2.2.2 
+    Interface                 Type  St     Time last up          # Up trans
+    ge-0/0/0.0(vc 100)        rmt   Up     Dec  7 08:52:33 2026           1
+      Remote PE: 2.2.2.2, Negotiated control-word: Yes (Null)
+      Incoming label: 299808, Outgoing label: 299776
+      Negotiated PW status TLV: No
+      Local interface: ge-0/0/0.0, Status: Up, Encapsulation: ETHERNET
+      Flow Label Transmit: No, Flow Label Receive: No
+
+root@PE1> 
+
+root@PE1> show interfaces ge-0/0/0 extensive | match "Input  packets|Output packets" | no-more 
+   Input  packets:                 2250                    0 pps
+   Output packets:                  367                    0 pps
+   Input  packets:                    0
+   Output packets:                    0
+   Input  packets:                    0
+   Output packets:                    0
+     Input  packets:                  816
+     Output packets:                  367
+    Input  packets:                    0
+    Output packets:                    0
+    Input  packets:                  816                    0 pps
+    Output packets:                  367                    0 pps
+
+root@PE1>
+
+==============================================================================
+[17:55:02] ### A-4 SW3→SW2 連続ping開始 (60秒) / 10秒後に復旧
+==============================================================================
+
+==============================================================================
+[17:55:12] ### A-4 SW2 Ethernet1/0 を no shutdown (復旧)
+==============================================================================
+
+--- [17:55:12] SW2: configure terminal
+configure terminal
+Enter configuration commands, one per line.  End with CNTL/Z.
+SW2(config)#
+SW2(config)#
+
+--- [17:55:12] SW2: interface Ethernet1/0
+interface Ethernet1/0
+SW2(config-if)#
+SW2(config-if)#
+
+--- [17:55:12] SW2: no shutdown
+no shutdown
+SW2(config-if)#
+SW2(config-if)#
+
+--- [17:55:12] SW2: end
+end
+SW2#
+SW2#
+
+連続ping結果: total=60 lost=0  (詳細: testA_ping_SW3-to-SW2_restore.log)
+
+==============================================================================
+[17:56:02] ### A-5 復旧後の状態
+==============================================================================
+
+--- [17:56:03] SW2: show spanning-tree vlan 10 | begin Interface
+show spanning-tree vlan 10 | begin Interface
+Interface           Role Sts Cost      Prio.Nbr Type
+------------------- ---- --- --------- -------- --------------------------------
+Et0/0               Altn BLK 100       128.1    Shr 
+Et1/0               Root FWD 100       128.5    Shr 
+
+
+SW2#
+SW2#

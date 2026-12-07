@@ -1,0 +1,422 @@
+試験C: MPLSコア主経路断 (PE1-PE2間リンクを GNS3 で suspend)  実施日 2026-12-07
+前提: SW2 Ethernet1/0 を shutdown し、SW3-SW2 間の通信を CCC 経由に寄せた状態で実施する
+
+==============================================================================
+[22:12:40] ### C-0 SW2 Ethernet1/0 を shutdown (通信を CCC 経由に寄せる)
+==============================================================================
+
+--- [22:12:40] SW2: configure terminal
+configure terminal
+Enter configuration commands, one per line.  End with CNTL/Z.
+SW2(config)#
+SW2(config)#
+
+--- [22:12:40] SW2: interface Ethernet1/0
+interface Ethernet1/0
+SW2(config-if)#
+SW2(config-if)#
+
+--- [22:12:40] SW2: shutdown
+shutdown
+SW2(config-if)#
+SW2(config-if)#
+
+--- [22:12:40] SW2: end
+end
+SW2#
+SW2#
+
+==============================================================================
+[22:12:50] ### C-1 事前状態
+==============================================================================
+
+--- [22:12:50] SW2: show spanning-tree vlan 10 | begin Interface
+show spanning-tree vlan 10 | begin Interface
+Interface           Role Sts Cost      Prio.Nbr Type
+------------------- ---- --- --------- -------- --------------------------------
+Et0/0               Root FWD 100       128.1    Shr 
+
+
+SW2#
+SW2#
+
+--- [22:12:51] PE1: show ospf neighbor
+set cli screen-width 1024 
+Screen width set to 1024
+
+root@PE1> 
+
+root@PE1> show ospf neighbor 
+Address          Interface              State           ID               Pri  Dead
+10.0.12.2        ge-0/0/1.0             Full            2.2.2.2          128    39
+10.0.13.2        ge-0/0/2.0             Full            3.3.3.3          128    38
+
+root@PE1>
+
+--- [22:12:51] PE1: show bfd session
+show bfd session
+
+root@PE1> show bfd session 
+                                                  Detect   Transmit
+Address                  State     Interface      Time     Interval  Multiplier
+10.0.12.2                Up        ge-0/0/1.0     3.000     1.000        3   
+10.0.13.2                Up        ge-0/0/2.0     3.000     1.000        3   
+
+2 sessions, 2 clients
+Cumulative transmit rate 2.0 pps, cumulative receive rate 2.0 pps
+
+root@PE1>
+
+--- [22:12:52] PE1: show route 2.2.2.2 table inet.3
+show route 2.2.2.2 table inet.3
+
+root@PE1>
+
+--- [22:12:54] PE1: show l2circuit connections | no-more
+show route 2.2.2.2 table inet.3 
+
+inet.3: 2 destinations, 2 routes (2 active, 0 holddown, 0 hidden)
++ = Active Route, - = Last Active, * = Both
+
+2.2.2.2/32         *[LDP/9] 04:32:58, metric 1
+                    >  to 10.0.12.2 via ge-0/0/1.0
+
+root@PE1> 
+
+root@PE1> show l2circuit connections | no-more 
+Layer-2 Circuit Connections:
+
+Legend for connection status (St)   
+EI -- encapsulation invalid      NP -- interface h/w not present   
+MM -- mtu mismatch               Dn -- down                       
+EM -- encapsulation mismatch     VC-Dn -- Virtual circuit Down    
+CM -- control-word mismatch      Up -- operational                
+VM -- vlan id mismatch           CF -- Call admission control failure
+OL -- no outgoing label          IB -- TDM incompatible bitrate 
+NC -- intf encaps not CCC/TCC    TM -- TDM misconfiguration 
+BK -- Backup Connection          ST -- Standby Connection
+CB -- rcvd cell-bundle size bad  SP -- Static Pseudowire
+LD -- local site signaled down   RS -- remote site standby
+RD -- remote site signaled down  HS -- Hot-standby Connection
+XX -- unknown
+
+Legend for interface status  
+Up -- operational            
+Dn -- down                   
+Neighbor: 2.2.2.2 
+    Interface                 Type  St     Time last up          # Up trans
+    ge-0/0/0.0(vc 100)        rmt   Up     Dec  7 08:57:17 2026           1
+      Remote PE: 2.2.2.2, Negotiated control-word: Yes (Null)
+      Incoming label: 299824, Outgoing label: 299776
+      Negotiated PW status TLV: No
+      Local interface: ge-0/0/0.0, Status: Up, Encapsulation: ETHERNET
+      Flow Label Transmit: No, Flow Label Receive: No
+
+root@PE1>
+
+--- [22:12:56] PE1: show interfaces ge-0/0/2 extensive | match "Input  packets|Output packets" | no-more
+root@PE1> show interfaces ge-0/0/2 extensive | match "Input  packets|Output packets" | no-more 
+   Input  packets:                  329                    0 pps
+   Output packets:                  311                    0 pps
+   Input  packets:                    0
+   Output packets:                    0
+   Input  packets:                    0                    0 pps
+   Input  packets:                    0
+   Output packets:                    0
+     Input  packets:                  297
+     Output packets:                  311
+    Input  packets:                  128
+    Output packets:                  132
+    Input  packets:                  169                    0 pps
+    Output packets:                  179                    0 pps
+
+root@PE1>
+
+==============================================================================
+[22:12:56] ### C-2 SW3→SW2(192.168.10.2) 連続ping開始 (60秒) / 10秒後にコア主経路断
+==============================================================================
+
+==============================================================================
+[22:13:06] ### C-2 PE1-PE2 間リンク (PE1 ge-0/0/1 - PE2 ge-0/0/1) を suspend
+==============================================================================
+link_id=4c113453-b459-438e-ac83-417d9b8119dd suspend=True
+
+連続ping結果: total=60 lost=2  (詳細: testC_ping_SW3-to-SW2.log)
+
+==============================================================================
+[22:13:56] ### C-3 主経路断中の状態
+==============================================================================
+
+--- [22:13:58] PE1: show ospf neighbor
+root@PE1> show ospf neighbor 
+Address          Interface              State           ID               Pri  Dead
+10.0.13.2        ge-0/0/2.0             Full            3.3.3.3          128    34
+
+root@PE1>
+
+--- [22:13:58] PE1: show bfd session
+root@PE1> show bfd session 
+                                                  Detect   Transmit
+Address                  State     Interface      Time     Interval  Multiplier
+10.0.13.2                Up        ge-0/0/2.0     3.000     1.000        3   
+
+1 sessions, 1 clients
+Cumulative transmit rate 1.0 pps, cumulative receive rate 1.0 pps
+
+root@PE1>
+
+--- [22:14:00] PE1: show route 2.2.2.2 table inet.3
+root@PE1> show route 2.2.2.2 table inet.3 
+
+inet.3: 2 destinations, 2 routes (2 active, 0 holddown, 0 hidden)
++ = Active Route, - = Last Active, * = Both
+
+2.2.2.2/32         *[LDP/9] 00:00:51, metric 1
+                    >  to 10.0.13.2 via ge-0/0/2.0, Push 299792
+
+root@PE1>
+
+--- [22:14:00] PE1: show l2circuit connections | no-more
+show l2circuit connections | no-more
+
+root@PE1>
+
+--- [22:14:05] PE1: show interfaces ge-0/0/2 extensive | match "Input  packets|Output packets" | no-more
+show l2circuit connections | no-more 
+Layer-2 Circuit Connections:
+
+Legend for connection status (St)   
+EI -- encapsulation invalid      NP -- interface h/w not present   
+MM -- mtu mismatch               Dn -- down                       
+EM -- encapsulation mismatch     VC-Dn -- Virtual circuit Down    
+CM -- control-word mismatch      Up -- operational                
+VM -- vlan id mismatch           CF -- Call admission control failure
+OL -- no outgoing label          IB -- TDM incompatible bitrate 
+NC -- intf encaps not CCC/TCC    TM -- TDM misconfiguration 
+BK -- Backup Connection          ST -- Standby Connection
+CB -- rcvd cell-bundle size bad  SP -- Static Pseudowire
+LD -- local site signaled down   RS -- remote site standby
+RD -- remote site signaled down  HS -- Hot-standby Connection
+XX -- unknown
+
+Legend for interface status  
+Up -- operational            
+Dn -- down                   
+Neighbor: 2.2.2.2 
+    Interface                 Type  St     Time last up          # Up trans
+    ge-0/0/0.0(vc 100)        rmt   Up     Dec  7 08:57:17 2026           1
+      Remote PE: 2.2.2.2, Negotiated control-word: Yes (Null)
+      Incoming label: 299824, Outgoing label: 299776
+      Negotiated PW status TLV: No
+      Local interface: ge-0/0/0.0, Status: Up, Encapsulation: ETHERNET
+      Flow Label Transmit: No, Flow Label Receive: No
+
+root@PE1> 
+
+root@PE1> show interfaces ge-0/0/2 extensive | match "Input  packets|Output packets" | no-more 
+   Input  packets:                  506                    1 pps
+   Output packets:                  510                    1 pps
+   Input  packets:                    0
+   Output packets:                    0
+   Input  packets:                    0                    0 pps
+   Input  packets:                    0
+   Output packets:                    0
+     Input  packets:                  474
+     Output packets:                  510
+    Input  packets:                  183
+    Output packets:                  185
+    Input  packets:                  291                    1 pps
+    Output packets:                  325                    1 pps
+
+root@PE1>
+
+--- [22:14:08] PE2: show l2circuit connections | no-more
+root@PE2> show l2circuit connections | no-more 
+Layer-2 Circuit Connections:
+
+Legend for connection status (St)   
+EI -- encapsulation invalid      NP -- interface h/w not present   
+MM -- mtu mismatch               Dn -- down                       
+EM -- encapsulation mismatch     VC-Dn -- Virtual circuit Down    
+CM -- control-word mismatch      Up -- operational                
+VM -- vlan id mismatch           CF -- Call admission control failure
+OL -- no outgoing label          IB -- TDM incompatible bitrate 
+NC -- intf encaps not CCC/TCC    TM -- TDM misconfiguration 
+BK -- Backup Connection          ST -- Standby Connection
+CB -- rcvd cell-bundle size bad  SP -- Static Pseudowire
+LD -- local site signaled down   RS -- remote site standby
+RD -- remote site signaled down  HS -- Hot-standby Connection
+XX -- unknown
+
+Legend for interface status  
+Up -- operational            
+Dn -- down                   
+Neighbor: 1.1.1.1 
+    Interface                 Type  St     Time last up          # Up trans
+    ge-0/0/0.0(vc 100)        rmt   Up     Dec  7 08:57:17 2026           1
+      Remote PE: 1.1.1.1, Negotiated control-word: Yes (Null)
+      Incoming label: 299776, Outgoing label: 299824
+      Negotiated PW status TLV: No
+      Local interface: ge-0/0/0.0, Status: Up, Encapsulation: ETHERNET
+      Flow Label Transmit: No, Flow Label Receive: No
+
+root@PE2>
+
+--- [22:14:09] P1: show ospf neighbor
+show ospf neighbor
+
+root@P1> show ospf neighbor 
+Address          Interface              State           ID               Pri  Dead
+10.0.13.1        ge-0/0/0.0             Full            1.1.1.1          128    33
+10.0.23.1        ge-0/0/1.0             Full            2.2.2.2          128    32
+
+root@P1>
+
+--- [22:14:09] P1: show route table mpls.0 | no-more
+show route table mpls.0 | no-more
+
+root@P1>
+
+--- [22:14:09] SW2: show spanning-tree vlan 10 | begin Interface
+show spanning-tree vlan 10 | begin Interface
+Interface           Role Sts Cost      Prio.Nbr Type
+------------------- ---- --- --------- -------- --------------------------------
+Et0/0               Root FWD 100       128.1    Shr 
+
+
+SW2#
+SW2#
+
+==============================================================================
+[22:14:09] ### C-4 SW3→SW2 連続ping開始 (60秒) / 10秒後に復旧
+==============================================================================
+
+==============================================================================
+[22:14:19] ### C-4 PE1-PE2 間リンクの suspend を解除 (復旧)
+==============================================================================
+link_id=4c113453-b459-438e-ac83-417d9b8119dd suspend=False
+
+連続ping結果: total=60 lost=0  (詳細: testC_ping_SW3-to-SW2_restore.log)
+
+==============================================================================
+[22:15:09] ### C-5 復旧後の状態
+==============================================================================
+
+--- [22:15:10] PE1: show ospf neighbor
+show ospf neighbor 
+Address          Interface              State           ID               Pri  Dead
+10.0.12.2        ge-0/0/1.0             Full            2.2.2.2          128    36
+10.0.13.2        ge-0/0/2.0             Full            3.3.3.3          128    31
+
+root@PE1>
+
+--- [22:15:11] PE1: show bfd session
+show bfd session
+
+root@PE1> show bfd session 
+                                                  Detect   Transmit
+Address                  State     Interface      Time     Interval  Multiplier
+10.0.12.2                Up        ge-0/0/1.0     3.000     1.000        3   
+10.0.13.2                Up        ge-0/0/2.0     3.000     1.000        3   
+
+2 sessions, 2 clients
+Cumulative transmit rate 2.0 pps, cumulative receive rate 2.0 pps
+
+root@PE1>
+
+--- [22:15:11] PE1: show route 2.2.2.2 table inet.3
+show route 2.2.2.2 table inet.3
+
+root@PE1>
+
+--- [22:15:14] PE1: show l2circuit connections | no-more
+show route 2.2.2.2 table inet.3 
+
+inet.3: 2 destinations, 2 routes (2 active, 0 holddown, 0 hidden)
++ = Active Route, - = Last Active, * = Both
+
+2.2.2.2/32         *[LDP/9] 00:00:50, metric 1
+                    >  to 10.0.12.2 via ge-0/0/1.0
+
+root@PE1> 
+
+root@PE1> show l2circuit connections | no-more 
+Layer-2 Circuit Connections:
+
+Legend for connection status (St)   
+EI -- encapsulation invalid      NP -- interface h/w not present   
+MM -- mtu mismatch               Dn -- down                       
+EM -- encapsulation mismatch     VC-Dn -- Virtual circuit Down    
+CM -- control-word mismatch      Up -- operational                
+VM -- vlan id mismatch           CF -- Call admission control failure
+OL -- no outgoing label          IB -- TDM incompatible bitrate 
+NC -- intf encaps not CCC/TCC    TM -- TDM misconfiguration 
+BK -- Backup Connection          ST -- Standby Connection
+CB -- rcvd cell-bundle size bad  SP -- Static Pseudowire
+LD -- local site signaled down   RS -- remote site standby
+RD -- remote site signaled down  HS -- Hot-standby Connection
+XX -- unknown
+
+Legend for interface status  
+Up -- operational            
+Dn -- down                   
+Neighbor: 2.2.2.2 
+    Interface                 Type  St     Time last up          # Up trans
+    ge-0/0/0.0(vc 100)        rmt   Up     Dec  7 08:57:17 2026           1
+      Remote PE: 2.2.2.2, Negotiated control-word: Yes (Null)
+      Incoming label: 299824, Outgoing label: 299776
+      Negotiated PW status TLV: No
+      Local interface: ge-0/0/0.0, Status: Up, Encapsulation: ETHERNET
+      Flow Label Transmit: No, Flow Label Receive: No
+
+root@PE1>
+
+--- [22:15:14] PE1: show interfaces ge-0/0/2 extensive | match "Input  packets|Output packets" | no-more
+show interfaces ge-0/0/2 extensive | match "Input  packets|Output packets" | no-more
+
+root@PE1>
+
+--- [22:15:14] PE2: show l2circuit connections | no-more
+show l2circuit connections | no-more
+
+root@PE2>
+
+==============================================================================
+[22:15:14] ### C-6 SW2 Ethernet1/0 を no shutdown (平常時に戻す)
+==============================================================================
+
+--- [22:15:14] SW2: configure terminal
+configure terminal
+Enter configuration commands, one per line.  End with CNTL/Z.
+SW2(config)#
+SW2(config)#
+
+--- [22:15:14] SW2: interface Ethernet1/0
+interface Ethernet1/0
+SW2(config-if)#
+SW2(config-if)#
+
+--- [22:15:14] SW2: no shutdown
+no shutdown
+SW2(config-if)#
+SW2(config-if)#
+
+--- [22:15:14] SW2: end
+end
+SW2#
+SW2#
+
+==============================================================================
+[22:15:24] ### C-7 平常時に戻した後の状態
+==============================================================================
+
+--- [22:15:25] SW2: show spanning-tree vlan 10 | begin Interface
+show spanning-tree vlan 10 | begin Interface
+Interface           Role Sts Cost      Prio.Nbr Type
+------------------- ---- --- --------- -------- --------------------------------
+Et0/0               Altn BLK 100       128.1    Shr 
+Et1/0               Root FWD 100       128.5    Shr 
+
+
+SW2#
+SW2#
