@@ -1,3 +1,4 @@
+import os
 import queue
 import re
 import threading
@@ -11,14 +12,17 @@ import requests
 import yaml
 
 from .cli import (
+    cmd_backup,
     cmd_configure,
     cmd_deploy,
     cmd_destroy,
+    cmd_logs,
     cmd_status,
     cmd_templates,
     parse_endpoint,
 )
 from .config import load_config
+from .console import detect_config_kind, detect_log_kind
 
 TOPO_COLORS = {
     "router": {"fill": "#e3eafd", "outline": "#3763e8"},
@@ -83,6 +87,7 @@ class App:
 
         self._build_topology_tab(notebook)
         self._build_project_tab(notebook)
+        self._build_backup_tab(notebook)
         self._build_templates_tab(notebook)
         self._build_template_map_tab(notebook)
 
@@ -191,6 +196,9 @@ class App:
         ttk.Button(
             btn_row, text="選択したプロジェクトを削除", command=self.destroy_selected_from_list
         ).pack(side="left", padx=(6, 0))
+        ttk.Button(
+            btn_row, text="選択したプロジェクトのコンフィグ・ログを保存...", command=self.open_backup_for_selected
+        ).pack(side="left", padx=(6, 0))
 
         columns = ("name", "status", "project_id")
         self.list_tree = ttk.Treeview(frame, columns=columns, show="headings", height=14)
@@ -198,6 +206,113 @@ class App:
             self.list_tree.heading(col, text=col)
             self.list_tree.column(col, width=width, anchor="w")
         self.list_tree.pack(fill="both", expand=True, pady=(6, 0))
+
+    def _build_backup_tab(self, notebook):
+        frame = ttk.Frame(notebook, padding=10)
+        notebook.add(frame, text="コンフィグ・ログ保存")
+        self.backup_frame = frame
+        frame.columnconfigure(1, weight=1)
+
+        ttk.Label(frame, text="プロジェクト:").grid(row=0, column=0, sticky="w")
+        self.backup_project_var = tk.StringVar()
+        self.backup_project_combo = ttk.Combobox(
+            frame, textvariable=self.backup_project_var, state="readonly", width=40
+        )
+        self.backup_project_combo.grid(row=0, column=1, sticky="w", padx=4)
+        self.backup_project_combo.bind(
+            "<<ComboboxSelected>>", lambda e: self.refresh_backup_nodes()
+        )
+        proj_btns = ttk.Frame(frame)
+        proj_btns.grid(row=0, column=2, sticky="w")
+        ttk.Button(proj_btns, text="一覧を更新", command=self.refresh_backup_projects).pack(
+            side="left"
+        )
+        ttk.Button(proj_btns, text="ノードを再表示", command=self.refresh_backup_nodes).pack(
+            side="left", padx=(6, 0)
+        )
+
+        ttk.Label(
+            frame,
+            text="対象ノード (複数選択可。選択しない場合は起動中の対応ノードすべて):",
+        ).grid(row=1, column=0, columnspan=3, sticky="w", pady=(8, 2))
+        columns = ("name", "status", "kind", "template", "console")
+        self.backup_tree = ttk.Treeview(
+            frame, columns=columns, show="headings", height=7, selectmode="extended"
+        )
+        for col, title, width in (
+            ("name", "ノード", 140),
+            ("status", "状態", 80),
+            ("kind", "取得方式", 120),
+            ("template", "テンプレート", 260),
+            ("console", "コンソール", 150),
+        ):
+            self.backup_tree.heading(col, text=title)
+            self.backup_tree.column(col, width=width, anchor="w")
+        self.backup_tree.grid(row=2, column=0, columnspan=3, sticky="ew")
+
+        ttk.Label(frame, text="保存先:").grid(row=3, column=0, sticky="w", pady=(8, 0))
+        self.backup_dir_var = tk.StringVar(value=str(Path.cwd() / "backups"))
+        ttk.Entry(frame, textvariable=self.backup_dir_var).grid(
+            row=3, column=1, sticky="ew", padx=4, pady=(8, 0)
+        )
+        dir_btns = ttk.Frame(frame)
+        dir_btns.grid(row=3, column=2, sticky="w", pady=(8, 0))
+        ttk.Button(dir_btns, text="参照...", command=self.browse_backup_dir).pack(side="left")
+        ttk.Button(dir_btns, text="フォルダを開く", command=self.open_backup_dir).pack(
+            side="left", padx=(6, 0)
+        )
+
+        opt = ttk.Frame(frame)
+        opt.grid(row=4, column=0, columnspan=3, sticky="w", pady=(6, 0))
+        self.backup_status_var = tk.BooleanVar(value=True)
+        ttk.Checkbutton(
+            opt,
+            text="状態ファイルも保存 (インタフェース情報・ルーティングテーブル・show log など)",
+            variable=self.backup_status_var,
+        ).pack(side="left")
+        ttk.Label(opt, text="   Junos 形式:").pack(side="left")
+        self.backup_junos_format_var = tk.StringVar(value="階層形式")
+        ttk.Combobox(
+            opt,
+            textvariable=self.backup_junos_format_var,
+            values=["階層形式", "set形式"],
+            state="readonly",
+            width=10,
+        ).pack(side="left", padx=4)
+
+        auth = ttk.Frame(frame)
+        auth.grid(row=5, column=0, columnspan=3, sticky="w", pady=(6, 0))
+        ttk.Label(auth, text="Junos ユーザー:").pack(side="left")
+        self.backup_junos_user_var = tk.StringVar(value="root")
+        ttk.Entry(auth, textvariable=self.backup_junos_user_var, width=12).pack(
+            side="left", padx=(4, 12)
+        )
+        ttk.Label(auth, text="Junos パスワード:").pack(side="left")
+        self.backup_junos_pw_var = tk.StringVar(value=os.environ.get("GNS3LAB_JUNOS_PASSWORD", ""))
+        ttk.Entry(auth, textvariable=self.backup_junos_pw_var, show="*", width=16).pack(
+            side="left", padx=(4, 12)
+        )
+        ttk.Label(auth, text="IOS enable パスワード:").pack(side="left")
+        self.backup_enable_pw_var = tk.StringVar(
+            value=os.environ.get("GNS3LAB_ENABLE_PASSWORD", "")
+        )
+        ttk.Entry(auth, textvariable=self.backup_enable_pw_var, show="*", width=16).pack(
+            side="left", padx=4
+        )
+
+        run_row = ttk.Frame(frame)
+        run_row.grid(row=6, column=0, columnspan=3, sticky="w", pady=(8, 0))
+        self.backup_button = ttk.Button(run_row, text="コンフィグを保存", command=self.run_backup)
+        self.backup_button.pack(side="left")
+        self.logs_button = ttk.Button(run_row, text="ログを保存", command=self.run_logs)
+        self.logs_button.pack(side="left", padx=(6, 0))
+        self.backup_result_label = ttk.Label(
+            run_row,
+            text="ファイル名: 装置名_日付_時刻.txt (コンフィグ) / _status.txt (状態) / _log.txt (ログ)",
+            foreground="#667085",
+        )
+        self.backup_result_label.pack(side="left", padx=(10, 0))
+        self._last_backup_dir = None
 
     def _build_templates_tab(self, notebook):
         frame = ttk.Frame(notebook, padding=10)
@@ -665,6 +780,161 @@ class App:
     def run_templates(self):
         args = SimpleNamespace(config=self.config_var.get() or None)
         self._run_in_thread(cmd_templates, args)
+
+    # --- コンフィグ保存 (backup) ---
+
+    def refresh_backup_projects(self, select=None):
+        def on_success(projects):
+            names = [p["name"] for p in projects]
+            self.backup_project_combo["values"] = names
+            current = select or self.backup_project_var.get()
+            if current in names:
+                self.backup_project_var.set(current)
+            elif names:
+                # 起動中(opened)のプロジェクトを優先して初期選択する
+                opened = [p["name"] for p in projects if p.get("status") == "opened"]
+                self.backup_project_var.set((opened or names)[0])
+            self.queue.put(f"\nプロジェクト一覧を取得しました ({len(names)}件)\n")
+            self.refresh_backup_nodes()
+
+        self._fetch_projects_async(on_success)
+
+    def refresh_backup_nodes(self):
+        project_name = self.backup_project_var.get()
+        if not project_name:
+            return
+        config_arg = self.config_var.get() or None
+
+        def worker():
+            try:
+                base, auth = load_config(config_arg)
+                projects = requests.get(f"{base}/projects", auth=auth).json()
+                project = next((p for p in projects if p["name"] == project_name), None)
+                if project is None:
+                    self.queue.put(f"\n[エラー] プロジェクト '{project_name}' が見つかりません\n")
+                    return
+                pid = project["project_id"]
+                if project.get("status") != "opened":
+                    # 一覧表示のためだけにサーバー側でプロジェクトを開くことはしない
+                    self.queue.put(
+                        f"\n'{project_name}' は閉じています (status={project.get('status')})。"
+                        "起動中のプロジェクトのみコンフィグ・ログを保存できます。\n"
+                    )
+                    self.root.after(0, lambda: self._set_backup_nodes([]))
+                    return
+                nodes = requests.get(f"{base}/projects/{pid}/nodes", auth=auth).json()
+                templates = {
+                    t["template_id"]: t.get("name", "")
+                    for t in requests.get(f"{base}/templates", auth=auth).json()
+                }
+            except SystemExit as e:
+                self.queue.put(f"\n[エラー] {e}\n")
+                return
+            except requests.exceptions.ConnectionError as e:
+                self.queue.put(
+                    "\n[エラー] GNS3サーバーに接続できません。"
+                    "サーバーが起動しているか、設定ファイルの接続先(URL/ポート)が"
+                    f"正しいか確認してください。\n詳細: {e}\n"
+                )
+                return
+            except Exception as e:
+                self.queue.put(f"\n[エラー] ノード一覧の取得に失敗しました: {e}\n")
+                return
+
+            rows = []
+            for n in sorted(nodes, key=lambda n: n["name"]):
+                tname = templates.get(n.get("template_id"), "")
+                kind = detect_config_kind(n, tname)
+                if kind is None:
+                    log_kind = detect_log_kind(n, tname)
+                    kind = f"{log_kind} (ログのみ)" if log_kind else "対象外"
+                console = f"{n.get('console_host')}:{n.get('console')}" if n.get("console") else "-"
+                rows.append((n["name"], n.get("status", ""), kind, tname or n.get("node_type", ""), console))
+            self.root.after(0, lambda: self._set_backup_nodes(rows))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _set_backup_nodes(self, rows):
+        self.backup_tree.delete(*self.backup_tree.get_children())
+        for row in rows:
+            self.backup_tree.insert("", "end", values=row)
+        ready = sum(1 for r in rows if r[1] == "started" and r[2] != "対象外")
+        self.backup_result_label.config(
+            text=f"{len(rows)} ノード (取得可能: {ready})", foreground="#0f9d78"
+        )
+
+    def open_backup_for_selected(self):
+        selected = self.list_tree.selection()
+        if not selected:
+            messagebox.showinfo("コンフィグ保存", "プロジェクトを選択してください。")
+            return
+        name = self.list_tree.item(selected[0], "values")[0]
+        self.notebook.select(self.backup_frame)
+        self.refresh_backup_projects(select=name)
+
+    def browse_backup_dir(self):
+        path = filedialog.askdirectory(title="保存先フォルダを選択", initialdir=self.backup_dir_var.get())
+        if path:
+            self.backup_dir_var.set(path)
+
+    def open_backup_dir(self):
+        path = Path(self._last_backup_dir or self.backup_dir_var.get())
+        if not path.exists():
+            messagebox.showinfo("フォルダを開く", f"フォルダがまだありません:\n{path}")
+            return
+        os.startfile(path)
+
+    def run_backup(self):
+        self._run_collect(
+            cmd_backup,
+            junos_format="set" if self.backup_junos_format_var.get() == "set形式" else "text",
+            no_status=not self.backup_status_var.get(),
+        )
+
+    def run_logs(self):
+        self._run_collect(cmd_logs, lines=None)
+
+    def _run_collect(self, func, **options):
+        """選択中のプロジェクト・ノードに対して cmd_backup / cmd_logs を実行する。"""
+        project_name = self.backup_project_var.get()
+        if not project_name:
+            messagebox.showinfo("コンフィグ・ログ保存", "プロジェクトを選択してください (「一覧を更新」で取得)。")
+            return
+        nodes = [self.backup_tree.item(i, "values")[0] for i in self.backup_tree.selection()]
+        args = SimpleNamespace(
+            config=self.config_var.get() or None,
+            name=project_name,
+            output=self.backup_dir_var.get() or None,
+            nodes=",".join(nodes) or None,
+            enable_password=self.backup_enable_pw_var.get() or None,
+            junos_user=self.backup_junos_user_var.get() or "root",
+            junos_password=self.backup_junos_pw_var.get() or None,
+            parallel=6,
+            **options,
+        )
+        buttons = (self.backup_button, self.logs_button)
+        for button in buttons:
+            button.config(state="disabled")
+        self._last_backup_dir = None
+        self.backup_result_label.config(text="取得中... (Junos は1台あたり1分ほどかかります)",
+                                        foreground="#c9820a")
+
+        def job(a):
+            self._last_backup_dir = func(a)
+
+        def done():
+            for button in buttons:
+                button.config(state="normal")
+            if self._last_backup_dir:
+                self.backup_result_label.config(
+                    text=f"保存しました: {Path(self._last_backup_dir).resolve()}", foreground="#0f9d78"
+                )
+            else:
+                self.backup_result_label.config(
+                    text="保存できたノードはありません (出力欄を確認してください)", foreground="#b3261e"
+                )
+
+        self._run_in_thread(job, args, on_done=done)
 
 
 def main():

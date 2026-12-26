@@ -1,7 +1,10 @@
 import argparse
+import os
 import re
 import sys
 import unicodedata
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime
 from pathlib import Path
 from xml.sax.saxutils import escape
 
@@ -9,7 +12,16 @@ import requests
 import yaml
 
 from .config import TEMPLATE_MAP_FILENAME, load_config, load_template_map
-from .console import ConsoleError, push_node_config
+from .console import (
+    DEFAULT_LOG_LINES,
+    ConsoleError,
+    LogUnavailable,
+    detect_config_kind,
+    detect_log_kind,
+    fetch_node_config,
+    fetch_node_log,
+    push_node_config,
+)
 
 if sys.stdout is not None:
     sys.stdout.reconfigure(encoding="utf-8")
@@ -352,6 +364,175 @@ def cmd_status(args):
         print("  " + " -- ".join(endpoints))
 
 
+def find_project(base, auth, name_or_id):
+    """プロジェクト名 / project_id / topology.yml のパスからプロジェクトを取得する。"""
+    target = resolve_project_target(name_or_id)
+    project = find_project_by_name(base, auth, target)
+    if project is None:
+        res = requests.get(f"{base}/projects/{target}", auth=auth)
+        if res.status_code == 200:
+            project = res.json()
+        else:
+            raise SystemExit(f"プロジェクト '{target}' が見つかりません")
+    return project
+
+
+def list_backup_targets(base, auth, project_id, detect=detect_config_kind):
+    """プロジェクト内の各ノードと、テンプレート名・取得方式(kind)を返す。"""
+    nodes = check_response(requests.get(f"{base}/projects/{project_id}/nodes", auth=auth), "list nodes")
+    templates_by_id = {t["template_id"]: t.get("name", "") for t in list_templates(base, auth)}
+    targets = []
+    for n in sorted(nodes, key=lambda n: n["name"]):
+        template_name = templates_by_id.get(n.get("template_id"), "")
+        targets.append((n, template_name, detect(n, template_name)))
+    return targets
+
+
+def _safe_filename(name):
+    return re.sub(r'[\\/:*?"<>|\s]+', "_", name).strip("_") or "node"
+
+
+def _console_auth(args):
+    """コンソールのログイン情報を、引数 → 環境変数の順に取得する。"""
+    return {
+        "enable_password": args.enable_password or os.environ.get("GNS3LAB_ENABLE_PASSWORD"),
+        "junos_username": args.junos_user,
+        "junos_password": args.junos_password or os.environ.get("GNS3LAB_JUNOS_PASSWORD"),
+    }
+
+
+def _node_header(project, node, template_name, kind, started):
+    return (
+        f"装置名      : {node['name']}\n"
+        f"プロジェクト: {project['name']}\n"
+        f"取得日時    : {started:%Y-%m-%d %H:%M:%S}\n"
+        f"種別        : {kind} (node_type={node.get('node_type')}, template={template_name or '-'})\n"
+        f"コンソール  : {node.get('console_host')}:{node.get('console')}\n\n"
+    )
+
+
+def _write_text(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8", newline="\n")
+
+
+def _collect_from_nodes(args, title, detect, fetch_and_save, dir_suffix=""):
+    """対象ノードから並行して取得・保存する (backup / logs 共通)。
+
+    fetch_and_save(base, project, node, template_name, kind, outdir, stem, started) は1ノード分を
+    取得・保存し、表示メッセージのリストを返す。1台でも保存できたら保存先ディレクトリを返す。
+    """
+    base, auth = load_config(args.config)
+    project = find_project(base, auth, args.name)
+    project_id = project["project_id"]
+    print(f"Project: {project['name']}  project_id={project_id}")
+
+    wanted = {n.strip() for n in (args.nodes or "").split(",") if n.strip()}
+    targets = list_backup_targets(base, auth, project_id, detect)
+    unknown = wanted - {n["name"] for n, _, _ in targets}
+    if unknown:
+        raise SystemExit(f"プロジェクト内に見つからないノード: {', '.join(sorted(unknown))}")
+
+    outdir = Path(args.output or "backups") / (
+        f"{_safe_filename(project['name'])}_{datetime.now():%Y%m%d_%H%M%S}{dir_suffix}"
+    )
+
+    saved, skipped, failed = [], [], []
+    print(f"\n--- {title} ---")
+    jobs = []
+    for node, template_name, kind in targets:
+        name = node["name"]
+        if wanted and name not in wanted:
+            continue
+        if node.get("status") != "started":
+            print(f"{name}: スキップ (起動していません: status={node.get('status')})")
+            skipped.append(name)
+            continue
+        if kind is None:
+            print(f"{name}: スキップ (取得方式が未対応: node_type={node.get('node_type')}, "
+                  f"template={template_name or '-'})")
+            skipped.append(name)
+            continue
+        jobs.append((node, template_name, kind))
+
+    def run_one(node, template_name, kind):
+        """1ノード分を取得して保存し、(結果の追加先リスト, 表示メッセージ) を返す。"""
+        started = datetime.now()
+        # ファイル名: 装置名_日付_時刻*.txt (時刻は取得開始時刻)
+        stem = f"{_safe_filename(node['name'])}_{started:%Y%m%d_%H%M%S}"
+        try:
+            messages = fetch_and_save(
+                base, project, node, template_name, kind, outdir, stem, started
+            )
+        except LogUnavailable as e:
+            return skipped, [f"{node['name']}: スキップ ({e})"]
+        except (ConsoleError, OSError) as e:
+            return failed, [f"{node['name']}: 失敗 - {e}"]
+        messages[-1] += f"  [{(datetime.now() - started).total_seconds():.0f}秒]"
+        return saved, messages
+
+    # コンソールの表示速度が遅い機種 (Junos で数十秒/台) があるため、ノードを並行して取得する
+    for node, _, kind in jobs:
+        print(f"{node['name']}: 取得開始 ({kind}, {node.get('console_host')}:{node.get('console')})",
+              flush=True)
+    parallel = max(1, getattr(args, "parallel", None) or 6)
+    with ThreadPoolExecutor(max_workers=parallel) as pool:
+        futures = {pool.submit(run_one, *job): job[0]["name"] for job in jobs}
+        for future in as_completed(futures):
+            name = futures[future]
+            try:
+                result, messages = future.result()
+            except Exception as e:  # 想定外の例外でも他ノードの取得は続ける
+                result, messages = failed, [f"{name}: 失敗 - {e}"]
+            print("\n".join(messages), flush=True)
+            result.append(name)
+
+    print(f"\n保存 {len(saved)} / スキップ {len(skipped)} / 失敗 {len(failed)}")
+    if saved:
+        print(f"保存先: {outdir.resolve()}")
+    if failed:
+        print(f"失敗したノード: {', '.join(failed)}")
+    return outdir if saved else None
+
+
+def cmd_backup(args):
+    """起動中プロジェクトの各ノードからコンソール経由で現在のコンフィグと状態を取得し、ローカルへ保存する。"""
+    with_status = not getattr(args, "no_status", False)
+
+    def fetch_and_save(base, project, node, template_name, kind, outdir, stem, started):
+        config, status = fetch_node_config(
+            base, node, kind,
+            junos_format=args.junos_format,
+            with_status=with_status,
+            **_console_auth(args),
+        )
+        name = node["name"]
+        config_path = outdir / f"{stem}.txt"
+        _write_text(config_path, config)
+        messages = [f"{name}: コンフィグ -> {config_path.name} ({len(config.splitlines())} 行)"]
+        if status is not None:
+            status_path = outdir / f"{stem}_status.txt"
+            _write_text(status_path, _node_header(project, node, template_name, kind, started) + status)
+            messages.append(f"{name}: 状態     -> {status_path.name} ({len(status.splitlines())} 行)")
+        return messages
+
+    title = "コンフィグ" + ("・状態" if with_status else "") + "取得"
+    return _collect_from_nodes(args, title, detect_config_kind, fetch_and_save)
+
+
+def cmd_logs(args):
+    """起動中プロジェクトの各ノードからログを取得し、装置ごとのテキストファイルとしてローカルへ保存する。"""
+    lines = args.lines or DEFAULT_LOG_LINES
+
+    def fetch_and_save(base, project, node, template_name, kind, outdir, stem, started):
+        log = fetch_node_log(base, node, kind, lines=lines, **_console_auth(args))
+        path = outdir / f"{stem}_log.txt"
+        _write_text(path, _node_header(project, node, template_name, kind, started) + log)
+        return [f"{node['name']}: ログ -> {path.name} ({len(log.splitlines())} 行)"]
+
+    return _collect_from_nodes(args, "ログ取得", detect_log_kind, fetch_and_save, "_logs")
+
+
 def describe_template_ports(t):
     """テンプレートのアダプタ/ポート構成を、linksに書く adapter/port の目安として表示する。"""
     node_type = t.get("node_type")
@@ -387,6 +568,27 @@ def cmd_templates(args):
             f"{t.get('name', ''):<30} {t.get('category', ''):<12} "
             f"{describe_template_ports(t):<28} {t.get('template_id', '')}"
         )
+
+
+def _positive_int(value):
+    number = int(value)
+    if number < 1:
+        raise argparse.ArgumentTypeError("1以上の整数を指定してください")
+    return number
+
+
+def _add_collect_arguments(parser):
+    """backup / logs 共通の引数 (対象ノード・ログイン情報・並列数)。"""
+    parser.add_argument("name", help="プロジェクト名 / project_id / topology.yml のパス(name: を使用)")
+    parser.add_argument("--nodes", help="対象ノードをカンマ区切りで指定 (省略時は全ノード)")
+    parser.add_argument("--enable-password", help="IOS の enable パスワード (環境変数 GNS3LAB_ENABLE_PASSWORD でも可)")
+    parser.add_argument("--junos-user", default="root", help="Junos のログインユーザー (既定: root)")
+    parser.add_argument(
+        "--junos-password", help="Junos のログインパスワード (環境変数 GNS3LAB_JUNOS_PASSWORD でも可)"
+    )
+    parser.add_argument(
+        "--parallel", type=int, default=6, help="同時に取得するノード数 (既定: 6)"
+    )
 
 
 def main():
@@ -429,6 +631,38 @@ def main():
     )
     p_status.add_argument("name", help="プロジェクト名 または project_id")
     p_status.set_defaults(func=cmd_status)
+
+    p_backup = sub.add_parser(
+        "backup", help="起動中プロジェクトの各ノードの現在のコンフィグをローカルへ保存する"
+    )
+    _add_collect_arguments(p_backup)
+    p_backup.add_argument(
+        "-o", "--output", help="保存先ディレクトリ (省略時は ./backups)。この下に <プロジェクト名>_<日付>_<時刻>/ を作り、"
+        "装置名_日付_時刻.txt (コンフィグ) と 装置名_日付_時刻_status.txt (状態) を保存する"
+    )
+    p_backup.add_argument(
+        "--junos-format", choices=["text", "set"], default="text",
+        help="Junos のコンフィグ形式: text=階層形式 / set=set形式",
+    )
+    p_backup.add_argument(
+        "--no-status", action="store_true",
+        help="状態ファイル(インタフェース・ルーティングテーブル・ログ等)を保存しない",
+    )
+    p_backup.set_defaults(func=cmd_backup)
+
+    p_logs = sub.add_parser(
+        "logs", help="起動中プロジェクトの各ノードのログを装置ごとのテキストファイルへ保存する"
+    )
+    _add_collect_arguments(p_logs)
+    p_logs.add_argument(
+        "-o", "--output", help="保存先ディレクトリ (省略時は ./backups)。この下に "
+        "<プロジェクト名>_<日付>_<時刻>_logs/ を作り、装置名_日付_時刻_log.txt を保存する"
+    )
+    p_logs.add_argument(
+        "--lines", type=_positive_int, default=DEFAULT_LOG_LINES,
+        help="Junos / SONiC / Docker で取得する末尾の行数 (既定: %(default)s。IOS はログバッファ全体)",
+    )
+    p_logs.set_defaults(func=cmd_logs)
 
     p_templates = sub.add_parser("templates", help="利用可能なテンプレート一覧を表示する")
     p_templates.set_defaults(func=cmd_templates)

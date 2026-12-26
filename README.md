@@ -332,6 +332,87 @@ links (2):
 トポロジーYAMLを介さず、**GNS3サーバー側の現在の実際の状態**を直接取得して表示するため、
 手動でノードを追加/変更したプロジェクトの状態確認や、`deploy` が失敗した際の途中経過確認にも使えます。
 
+### 4b. 起動中のコンフィグ・状態をローカルへ保存する（backup）
+
+```
+gns3lab backup junos_ccc_ring_lab --junos-password Juniper123
+```
+
+起動中の各ノードのコンソールに接続し、現在のコンフィグと状態（インタフェース情報・ルーティング
+テーブル・ログなど）をテキストファイルで保存します。GNS3のREST APIには起動中の設定を取り出す
+エンドポイントが無いため、`deploy` の設定投入と同じくコンソール（telnet）経由で取得します。
+
+```
+backups/junos_ccc_ring_lab_20261207_233652/
+  PE1_20261207_233652.txt          # コンフィグ（そのまま投入にも使える）
+  PE1_20261207_233652_status.txt   # 状態（コマンドごとに見出し付きで1ファイルにまとめる）
+  SW1_20261207_233652.txt
+  SW1_20261207_233652_status.txt
+  ...
+```
+
+ファイル名は `装置名_日付_時刻.txt`（コンフィグ）と `装置名_日付_時刻_status.txt`（状態）で、
+時刻は各装置の取得開始時刻です。
+
+| 機種（判定方法） | コンフィグ | 状態ファイルのコマンド |
+|---|---|---|
+| IOS / IOU（node_type が dynamips・iou、QEMU の IOSv・CSR 等） | `show running-config` | show version / show ip interface brief / show interfaces / show ip route / show cdp neighbors / show vlan brief / show interfaces trunk / show spanning-tree / show logging |
+| Junos（QEMU でテンプレート名に junos・vsrx・vmx 等を含む） | `show configuration`（`--junos-format set` で set 形式） | show version / show interfaces terse / show interfaces / show route / show ospf neighbor / show bgp summary / show ldp session / show l2circuit connections / show lldp neighbors / show log messages の末尾200行 |
+| SONiC（テンプレート名に sonic を含む） | vtysh の `show running-config` と `show runningconfiguration all` | show interfaces status / show ip interfaces / vtysh の show ip route・show bgp summary / show logging の末尾200行 |
+
+VPCS・組み込みスイッチ・Cloud など上記以外のノードと、停止中のノードはスキップします。
+その機種で使えないコマンド（ルーターの show vlan brief など）はエラー出力がそのまま記録されます。
+
+主なオプション:
+
+- `-o DIR`: 保存先（省略時は `./backups`）。この下に `<プロジェクト名>_<日付>_<時刻>/` を作ります
+- `--nodes PE1,SW1`: 対象ノードを限定（省略時は全ノード）
+- `--junos-user` / `--junos-password`: Junos がログアウト状態のときのログイン情報（既定ユーザーは root）。
+  パスワードは環境変数 `GNS3LAB_JUNOS_PASSWORD` でも指定できます
+- `--enable-password`: IOS の enable パスワード（環境変数 `GNS3LAB_ENABLE_PASSWORD` でも可）
+- `--no-status`: 状態ファイルを保存せず、コンフィグだけ保存
+- `--parallel N`: 同時に取得するノード数（既定 6）
+
+注意点:
+
+- Junos はシリアルコンソールの表示が遅く、状態ファイルまで取ると1台あたり1分強かかります
+  （`show interfaces` だけで30秒程度）。ノードは並行して取得するので、全体の時間は最も遅い1台分です。
+- ログアウト状態の Junos には自分でログインし、取得後にログアウトして元の状態に戻します。
+  すでにログイン済みのセッションはそのまま使います（Junos が設定モードの場合は、未コミットの
+  変更を壊さないよう `run show ...` で取得します）。IOS が設定モードのままの場合は `end` で
+  特権モードに戻してから取得します。
+- コンソールは他の人の GNS3 コンソール画面と共有されるため、取得中のコマンドと出力はその画面にも表示されます。
+- 取得したコンフィグにはパスワードのハッシュ等が含まれます。`backups/` は `.gitignore` 済みです。
+
+### 4c. 装置ごとのログをローカルへ保存する（logs）
+
+```
+gns3lab logs video_streaming_lab
+gns3lab logs video_streaming_lab --nodes SV1,R1 --lines 300
+```
+
+起動中の各ノードからログだけを取得し、装置ごとに1つのテキストファイルで保存します。
+
+```
+backups/video_streaming_lab_20261227_002953_logs/
+  R1_20261227_002953_log.txt
+  SV1_20261227_002953_log.txt
+```
+
+| 機種 | 取得する内容 |
+|---|---|
+| IOS / IOU | `show clock` と `show logging`（ログバッファ全体） |
+| Junos | `show system uptime` と `show log messages` の末尾 |
+| SONiC | `date` と `show logging` の末尾 |
+| Docker | `/var/log` と `/tmp` の `*.log` などの末尾（補助コンソール経由。パッケージ導入時のログは除く） |
+
+- `--lines N`: 取得する末尾の行数（既定 1000。IOS は常にログバッファ全体）
+- `-o` / `--nodes` / `--junos-user` / `--junos-password` / `--enable-password` / `--parallel` は `backup` と同じです
+- ログを取得できない装置（VPCS・組み込みスイッチなどの未対応機種、停止中のノード、ログバッファが無効の IOS、
+  ログファイルの無いコンテナ）は、理由を表示してスキップします。ファイルは作りません
+- c3725 など、IOS によってはログバッファが既定で無効です。`logging buffered 64000` を設定すると、以後のログを取得できます
+- GUI では「コンフィグ・ログ保存」タブの「ログを保存」ボタンで取得できます
+
 ### 5. 削除
 
 ```
@@ -372,7 +453,14 @@ gns3lab-gui
   表形式で表示。行をクリックして選択した状態で、「選択したプロジェクトの状態を表示」
   （`gns3lab status` 相当。ノードのテンプレート/status/コンソールポートとリンク一覧を表示）や
   「選択したプロジェクトを削除」（確認ダイアログの後に停止・削除）を実行できます。
-  プロジェクト名を手入力する必要はありません。
+  プロジェクト名を手入力する必要はありません。「選択したプロジェクトのコンフィグを保存...」で
+  下の「コンフィグ保存」タブに切り替わります。
+- **コンフィグ保存**: 起動中プロジェクトの各ノードのコンフィグと状態をテキストファイルで保存します
+  （`gns3lab backup` と同じ。[4b](#4b-起動中のコンフィグ状態をローカルへ保存するbackup) 参照）。
+  プロジェクトを選ぶとノード一覧（状態・取得方式 ios/junos/対象外・コンソール）が表示され、
+  行を選択するとそのノードだけ、選択しなければ起動中の対応ノードすべてを保存します。
+  保存先、状態ファイルの有無、Junos の形式（階層 / set）、Junos のユーザー・パスワード、
+  IOS の enable パスワードを指定でき、「フォルダを開く」で保存先をエクスプローラーで開けます。
 - **templates**: 利用可能なテンプレート名を一覧表示。
 - **テンプレート対応**: `gns3lab_templates.yml`（役割名 → 実テンプレート名）をGUIで編集。
   「サーバーのテンプレート一覧を取得」でGNS3サーバー上の実テンプレート名をドロップダウンの
