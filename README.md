@@ -190,6 +190,10 @@ templates:
   (JunosはQEMU系のためconfigは手動投入、IOUは自動投入)
   - 構成図: [物理構成図・論理構成図](docs/junos-ccc-ring-design.md)
   - 検証報告: [junos-ccc-ring-verification-report.md](docs/junos-ccc-ring-verification-report.md)（GNS3実機検証済み）
+- `examples/video_streaming_topology.yml`: 動画配信テスト。配信サーバー(nginx + ffmpeg)から視聴端末へ、
+  ユニキャスト(HTTP/HLS/RTMP)とマルチキャスト(PIM-SM)で配信し、帯域や障害時の動きを比較する
+  (c3725ルーターは自動投入、DockerノードのIP設定は手動。GNS3実機検証済み)
+  - 手順書: [video-streaming-guide.md](docs/video-streaming-guide.md)
 
 ### 2b. ノードに初期設定を持たせる（config自動投入）
 

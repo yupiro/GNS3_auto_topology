@@ -1,0 +1,209 @@
+# 動画配信テスト トポロジー (ユニキャスト HLS/HTTP/RTMP + マルチキャスト PIM-SM)
+#
+# 手順・IPアドレス・確認コマンド: docs/video-streaming-guide.md
+#
+#                 SV1 (配信サーバー)
+#                  |
+#                  R1 (RP)
+#                 /  \
+#   CL1, WEB1 -- R2 -- R3 -- CL2
+#
+#   R1/R2/R3 : c3725 (role: ios-router、slot1/slot2 に NM-1FE-TX)。Fa0/0,0/1,1/0,2/0。config: は自動投入
+#              c3725のイメージは local compute にあるため compute_id: local を指定 (環境に合わせて変更)
+#   SV1/CL1/CL2 : Docker alfg/nginx-rtmp (role: video-host)。nginx + ffmpeg 入り
+#   WEB1        : Docker gns3/webterm (role: web-client)。Firefox画面付き (VNCコンソール)
+#
+# Dockerノードは config: 自動投入の対象外。IP設定は docs の手順で投入する。
+# c3725 の転送能力は合計1Mbps強のため、動画は約300kbpsで試験する。
+# Fa0/x は既定が半二重10Mbpsでドロップが出るため、speed/duplex/hold-queue を明示している。
+# R1-R2 / R1-R3 / R2-R3 の三角構成なので、R1-R2 を切ると R3 経由へ迂回する。
+
+name: video_streaming_lab
+
+nodes:
+  SV1:
+    template: video-host
+    x: 0
+    y: -350
+
+  R1:
+    template: ios-router
+    compute_id: local
+    x: 0
+    y: -200
+    config: |
+      hostname R1
+      no ip domain-lookup
+      ip multicast-routing
+      interface Loopback0
+       ip address 1.1.1.1 255.255.255.255
+       ip pim sparse-mode
+      interface FastEthernet0/0
+       speed 100
+       duplex full
+       hold-queue 500 out
+       description to SV1
+       ip address 10.1.1.1 255.255.255.0
+       ip pim sparse-mode
+       no shutdown
+      interface FastEthernet0/1
+       speed 100
+       duplex full
+       hold-queue 500 out
+       description to R2
+       ip address 10.0.12.1 255.255.255.252
+       ip pim sparse-mode
+       ip ospf cost 10
+       ip ospf hello-interval 1
+       ip ospf dead-interval 3
+       no shutdown
+      interface FastEthernet1/0
+       hold-queue 500 out
+       description to R3
+       ip address 10.0.13.1 255.255.255.252
+       ip pim sparse-mode
+       ip ospf cost 10
+       ip ospf hello-interval 1
+       ip ospf dead-interval 3
+       no shutdown
+      router ospf 1
+       router-id 1.1.1.1
+       passive-interface FastEthernet0/0
+       network 1.1.1.1 0.0.0.0 area 0
+       network 10.0.0.0 0.255.255.255 area 0
+      ip pim rp-address 1.1.1.1
+
+  R2:
+    template: ios-router
+    compute_id: local
+    x: -200
+    y: 0
+    config: |
+      hostname R2
+      no ip domain-lookup
+      ip multicast-routing
+      interface Loopback0
+       ip address 2.2.2.2 255.255.255.255
+      interface FastEthernet0/0
+       speed 100
+       duplex full
+       hold-queue 500 out
+       description to R1
+       ip address 10.0.12.2 255.255.255.252
+       ip pim sparse-mode
+       ip ospf cost 10
+       ip ospf hello-interval 1
+       ip ospf dead-interval 3
+       no shutdown
+      interface FastEthernet0/1
+       speed 100
+       duplex full
+       hold-queue 500 out
+       description to CL1
+       ip address 10.2.1.1 255.255.255.0
+       ip pim sparse-mode
+       ip igmp version 3
+       no shutdown
+      interface FastEthernet1/0
+       hold-queue 500 out
+       description to R3
+       ip address 10.0.23.1 255.255.255.252
+       ip pim sparse-mode
+       ip ospf cost 10
+       ip ospf hello-interval 1
+       ip ospf dead-interval 3
+       no shutdown
+      interface FastEthernet2/0
+       hold-queue 500 out
+       description to WEB1
+       ip address 10.2.2.1 255.255.255.0
+       no shutdown
+      router ospf 1
+       router-id 2.2.2.2
+       passive-interface FastEthernet0/1
+       passive-interface FastEthernet2/0
+       network 2.2.2.2 0.0.0.0 area 0
+       network 10.0.0.0 0.255.255.255 area 0
+      ip pim rp-address 1.1.1.1
+
+  R3:
+    template: ios-router
+    compute_id: local
+    x: 200
+    y: 0
+    config: |
+      hostname R3
+      no ip domain-lookup
+      ip multicast-routing
+      interface Loopback0
+       ip address 3.3.3.3 255.255.255.255
+      interface FastEthernet0/0
+       speed 100
+       duplex full
+       hold-queue 500 out
+       description to R1
+       ip address 10.0.13.2 255.255.255.252
+       ip pim sparse-mode
+       ip ospf cost 10
+       ip ospf hello-interval 1
+       ip ospf dead-interval 3
+       no shutdown
+      interface FastEthernet0/1
+       speed 100
+       duplex full
+       hold-queue 500 out
+       description to CL2
+       ip address 10.3.1.1 255.255.255.0
+       ip pim sparse-mode
+       ip igmp version 3
+       no shutdown
+      interface FastEthernet1/0
+       hold-queue 500 out
+       description to R2
+       ip address 10.0.23.2 255.255.255.252
+       ip pim sparse-mode
+       ip ospf cost 10
+       ip ospf hello-interval 1
+       ip ospf dead-interval 3
+       no shutdown
+      router ospf 1
+       router-id 3.3.3.3
+       passive-interface FastEthernet0/1
+       network 3.3.3.3 0.0.0.0 area 0
+       network 10.0.0.0 0.255.255.255 area 0
+      ip pim rp-address 1.1.1.1
+
+  CL1:
+    template: video-host
+    x: -300
+    y: 180
+
+  WEB1:
+    template: web-client
+    x: -100
+    y: 180
+
+  CL2:
+    template: video-host
+    x: 200
+    y: 180
+
+links:
+  - ["SV1:0/0", "R1:0/0"]
+  - ["R1:0/1", "R2:0/0"]
+  - ["R1:1/0", "R3:0/0"]
+  - ["R2:1/0", "R3:1/0"]
+  - ["R2:0/1", "CL1:0/0"]
+  - ["R2:2/0", "WEB1:0/0"]
+  - ["R3:0/1", "CL2:0/0"]
+
+notes:
+  - x: 250
+    y: -360
+    text: |
+      動画配信テスト
+      SV1  10.1.1.10/24  GW 10.1.1.1
+      CL1  10.2.1.10/24  GW 10.2.1.1
+      WEB1 10.2.2.10/24  GW 10.2.2.1
+      CL2  10.3.1.10/24  GW 10.3.1.1
+      マルチキャスト 239.1.1.1:5000 (RP = R1 1.1.1.1)

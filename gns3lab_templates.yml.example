@@ -28,3 +28,6 @@ templates:
   zabbix-server: "Zabbix Appliance 7.4.13"
   # ホストPCから監視サーバー等に直接アクセスするためのブリッジ用 (GNS3標準搭載)
   cloud: Cloud
+  # 動画配信テスト用Dockerコンテナ (登録手順は docs/video-streaming-guide.md 参照)
+  video-host: video-host
+  web-client: webterm
