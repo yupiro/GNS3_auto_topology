@@ -22,6 +22,8 @@ server:
 実際に登録されているテンプレート名との対応表です。詳しくは後述の「テンプレート対応表」を参照してください。
 GUIを使う場合はファイルを手で作らなくても「テンプレート対応」タブから作成・編集できます。
 
+Pythonを入れずに使いたい場合は、[exeのビルド](#exeのビルドpythonなし環境向け)を参照してください。
+
 ## 別の環境（他の人のPC）へ移植するとき
 
 このツールはリポジトリのコードだけでなく、**接続先のGNS3サーバー側の状態**にも依存します。
@@ -453,11 +455,12 @@ gns3lab-gui
   表形式で表示。行をクリックして選択した状態で、「選択したプロジェクトの状態を表示」
   （`gns3lab status` 相当。ノードのテンプレート/status/コンソールポートとリンク一覧を表示）や
   「選択したプロジェクトを削除」（確認ダイアログの後に停止・削除）を実行できます。
-  プロジェクト名を手入力する必要はありません。「選択したプロジェクトのコンフィグを保存...」で
-  下の「コンフィグ保存」タブに切り替わります。
-- **コンフィグ保存**: 起動中プロジェクトの各ノードのコンフィグと状態をテキストファイルで保存します
-  （`gns3lab backup` と同じ。[4b](#4b-起動中のコンフィグ状態をローカルへ保存するbackup) 参照）。
-  プロジェクトを選ぶとノード一覧（状態・取得方式 ios/junos/対象外・コンソール）が表示され、
+  プロジェクト名を手入力する必要はありません。「選択したプロジェクトのコンフィグ・ログを保存...」で
+  「コンフィグ・ログ保存」タブに切り替わります。
+- **コンフィグ・ログ保存**: 起動中プロジェクトの各ノードのコンフィグと状態、またはログをテキストファイルで保存します
+  （`gns3lab backup` / `gns3lab logs` と同じ。[4b](#4b-起動中のコンフィグ状態をローカルへ保存するbackup)・
+  [4c](#4c-装置ごとのログをローカルへ保存するlogs) 参照）。
+  プロジェクトを選ぶとノード一覧（状態・取得方式・コンソール）が表示され、
   行を選択するとそのノードだけ、選択しなければ起動中の対応ノードすべてを保存します。
   保存先、状態ファイルの有無、Junos の形式（階層 / set）、Junos のユーザー・パスワード、
   IOS の enable パスワードを指定でき、「フォルダを開く」で保存先をエクスプローラーで開けます。
@@ -471,29 +474,79 @@ gns3lab-gui
 
 実行結果は下部の出力欄にリアルタイム表示されます。
 
-## exe化（Pythonなし環境向け）
+## exeのビルド（Pythonなし環境向け）
 
-Windows単体exeとしてビルドできます。配布先にPythonのインストールは不要です。
+Windows用の単体exeを作る手順です。Pythonが必要なのは**ビルドするPCだけ**で、exeを使うPCには不要です。
 
-```
-pip install pyinstaller
+| ファイル | 内容 |
+|---|---|
+| `gns3lab-gui.exe` | GUI版。ダブルクリックで起動 |
+| `gns3lab.exe` | CLI版。PowerShell などから実行 |
 
-# CLI版
-pyinstaller --onefile --name gns3lab --paths src scripts/build_entry.py
+### 1. 準備（初回のみ）
 
-# GUI版
-pyinstaller --onefile --windowed --name gns3lab-gui --paths src scripts/build_gui_entry.py
-```
+[Python](https://www.python.org/downloads/windows/) 3.9以上と [Git](https://git-scm.com/downloads/win) を
+インストールし、PowerShell で次を実行します。
 
-`dist/gns3lab.exe` / `dist/gns3lab-gui.exe` が生成されます。`gns3lab_config.yml`・
-`gns3lab_templates.yml`・`topology.yml` を同じフォルダに置いて実行してください。
-
-```
-gns3lab.exe templates
-gns3lab.exe deploy topology.yml
-gns3lab.exe list
-gns3lab.exe status mixed_lab
-gns3lab.exe destroy mixed_lab
+```powershell
+git clone https://github.com/yupiro/GNS3_auto_topology.git
+cd GNS3_auto_topology
+python -m venv .venv
+.\.venv\Scripts\python -m pip install -e . pyinstaller
 ```
 
-GUI版はダブルクリックで起動し、タブでサブコマンドを選べます。
+`-e .` を省くと必要なライブラリ（requests / PyYAML）が入らず、exeを作れても起動時にエラーになります。
+
+### 2. ビルド
+
+`GNS3_auto_topology` フォルダで実行します。必要な方だけでも構いません。
+
+```powershell
+# GUI版 → dist\gns3lab-gui.exe
+.\.venv\Scripts\pyinstaller --noconfirm gns3lab-gui.spec
+
+# CLI版 → dist\gns3lab.exe
+.\.venv\Scripts\pyinstaller --noconfirm gns3lab.spec
+```
+
+最後に `Build complete!` と表示されれば完了です。
+
+### 3. 配布・実行
+
+exeと次のファイルを同じフォルダに置きます。
+
+```
+任意のフォルダ/
+  gns3lab-gui.exe          # または gns3lab.exe
+  gns3lab_config.yml       # gns3lab_config.yml.example をコピーして接続先を記入
+  gns3lab_templates.yml    # gns3lab_templates.yml.example をコピーして編集 (GUIでも作成可)
+  topology.yml             # デプロイするトポロジー (examples/ からコピーなど)
+```
+
+GUI版はダブルクリックで起動します。CLI版はそのフォルダで実行します。
+
+```powershell
+.\gns3lab.exe templates
+.\gns3lab.exe deploy topology.yml
+```
+
+`gns3lab_config.yml` にはパスワードが平文で入るため、他の人に渡すときは含めないでください。
+
+### 更新するとき
+
+exeは自動では更新されません。最新のソースを取得してから、手順2をもう一度実行します。
+
+```powershell
+git pull
+.\.venv\Scripts\python -m pip install -e .
+```
+
+### うまくいかないとき
+
+| 症状 | 対処 |
+|---|---|
+| ビルド中に `PermissionError`（アクセスが拒否されました） | 起動中の `gns3lab-gui.exe` を閉じてから、もう一度ビルドする |
+| 起動時に `No module named 'requests'` / `'yaml'` | 手順1の `pip install` を実行してから、もう一度ビルドする |
+| `設定ファイルが見つかりません` | `gns3lab_config.yml` をexeと同じフォルダに置き、CLI版はそのフォルダに移動して実行する |
+| 「WindowsによってPCが保護されました」と表示される | 署名のないexeのため。自分でビルドしたものなら「詳細情報」→「実行」で起動できる |
+| 新しい機能が画面に出ない | 古いexeを使っている。`dist\` のexeと置き換える |

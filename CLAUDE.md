@@ -30,8 +30,8 @@ There is no test suite, linter, or build step configured in this repo (no `tests
 
 Windows exe packaging (no Python required on target machine):
 ```
-pyinstaller --onefile --name gns3lab --paths src scripts/build_entry.py
-pyinstaller --onefile --windowed --name gns3lab-gui --paths src scripts/build_gui_entry.py
+pyinstaller --noconfirm gns3lab.spec
+pyinstaller --noconfirm gns3lab-gui.spec
 ```
 
 ## Architecture / key concepts
